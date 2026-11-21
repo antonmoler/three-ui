@@ -1,0 +1,262 @@
+# @three/ui — instructions for LLMs / coding agents
+
+This file is for an LLM building UI with this library, not a human skimming
+docs. Read the rules first — they cover mistakes an LLM is likely to make
+because they look reasonable coming from React/RN/CSS or from three.js
+itself. Then use the API reference and recipes below as copy-paste patterns.
+
+## Hard rules (violating these produces silently-broken UI, not errors)
+
+1. **Never mutate a Block property directly. Always call `.set()`.**
+   `block.backgroundOpacity = 0.5` does nothing — three-mesh-ui only
+   registers a change for the next `update()` pass when it goes through
+   `.set()`. This includes animating a property: build a proxy object and
+   drive `.set()` from its setter (or from a tween's `onUpdate`), never tween
+   the Block's own property.
+   ```ts
+   // WRONG — silently ignored
+   block.backgroundOpacity = 0.5;
+   // RIGHT
+   block.set({ backgroundOpacity: 0.5 });
+   ```
+
+2. **Call `update()` (from `@three/ui`) once per frame.** Nothing renders
+   or lays out without it — it's not automatic, and it's cheap to call
+   unconditionally (internally dirty-checked).
+
+3. **A child added via `parent.add(child)` is a REAL flex participant** —
+   its `.position` is computed by `contentDirection`/`justifyContent`/
+   `alignItems`/`margin` on the next layout pass, and your own
+   `.position.set(...)` calls on it will be silently overwritten. If you
+   need manual positioning instead (a decoration at a hand-picked offset,
+   not a flex sibling), set `child.autoLayout = false` **before** adding it:
+   ```ts
+   const badge = new Block({ width: 0.1, height: 0.1 });
+   badge.autoLayout = false;   // must be set before parent.add(badge)
+   parent.add(badge);
+   badge.position.set(0.5, 0.3, 0); // now safe, never overwritten by layout
+   ```
+   Do not build a "layout" that's actually manual positioning dressed up in
+   `contentDirection` — if the children don't have a real flex relationship
+   to each other, use `autoLayout = false`, not a flex container.
+
+4. **`margin`/`padding` are single scalars, applied to every side.** There
+   is no `marginTop`/`paddingHorizontal`/etc. — the library never
+   implemented per-side spacing. Don't invent options that look like they'd
+   work (`{ marginLeft: 0.1 }` is silently ignored, not an error, because
+   `.set()` only reads properties it recognizes).
+
+5. **No `flexWrap`, `flexGrow`, `flexBasis`, `position: absolute`.** The
+   layout engine doesn't implement wrapping or grow/shrink at all, and there
+   is no absolute/edge-anchoring concept — a Block's position is either
+   flex-computed or fully manual (`autoLayout = false`), nothing in between.
+   Do not write code that assumes these CSS/RN features exist.
+
+6. **`contentDirection`/`justifyContent`/`alignItems` use this library's own
+   words, not CSS's.** `justifyContent`/`alignItems` are `'start'`/`'end'`,
+   NOT `'flex-start'`/`'flex-end'`. Passing CSS/RN spelling is silently
+   ignored (again: `.set()` just skips values it doesn't switch on).
+   | concept | this library | CSS/RN (do NOT use) |
+   |---|---|---|
+   | direction | `'row'` \| `'row-reverse'` \| `'column'` \| `'column-reverse'` | same words, this one's fine |
+   | justify | `'start'` \| `'end'` \| `'center'` \| `'space-between'` \| `'space-around'` \| `'space-evenly'` | `'flex-start'` / `'flex-end'` — WRONG here |
+   | align | `'start'` \| `'end'` \| `'center'` \| `'stretch'` | `'flex-start'` / `'flex-end'` — WRONG here |
+
+7. **There is no built-in raycaster or pointer-event system** — not in
+   upstream three-mesh-ui, not in this fork, not in the widget kit. Every
+   interactive widget (`Button`, `Checkbox`, `Slider`, ...) exposes plain
+   trigger methods (`press()`, `toggle()`, `setValue()`, `select()`) that
+   YOU call after YOUR OWN hit-test (raycast against the Block's mesh, or
+   manual AABB check against `.position`/`.size`) determines a hit. Do not
+   write `button.addEventListener('click', ...)` or similar — it does not
+   exist and will not silently work either (real error, not a trap, but
+   don't guess an event API that was never built).
+
+8. **`content` and `offset` are reserved option names.** `content` is a
+   `Text`'s displayed string; `offset` is a Block's z-depth stacking nudge.
+   If you subclass `Block` and need a field with either of those names for
+   your own purpose, rename it (e.g. this fork's own `ScrollView` uses
+   `scrollOffset`, not `offset`, for its scroll position; `container`, not
+   `content`, for its scrollable child) — reusing the name collides with the
+   inherited option and breaks in confusing, non-obvious ways.
+
+9. **No tweening/animation is built in anywhere**, including the widget kit.
+   `Switch`/`Slider`'s knob jumps instantly on `setValue()`/`toggle()` — if
+   you want easing, tween the knob's `.position` yourself with whatever
+   tween library the host app already uses. Do not look for an `animate`/
+   `duration` option on these widgets; it doesn't exist.
+
+## Import map
+
+```ts
+import { Block, InlineBlock, Keyboard, update } from '@three/ui';
+import { Text } from '@three/ui/text/msdf';
+import {
+  View, Button, Checkbox, Radio, RadioGroup, Switch, Slider,
+  ScrollView, Modal, Tabs, Dropdown, Input,
+} from '@three/ui/widgets';
+import { createStyles, applyStyle, pickBreakpoint } from '@three/ui/style';
+```
+
+Never import `Text` from `@three/ui` directly — it isn't exported from
+there on purpose (tree-shaking: importing the root entry alone must never
+pull in MSDF font/glyph code). Always use the `text/msdf` subpath.
+
+## `@three/ui/style` — declarative layer, use it instead of raw px math
+
+`Block.set()` only takes raw real-px numbers — no `%`, no breakpoints, no
+screen-edge anchoring. `@three/ui/style` resolves RN-flavoured style objects
+(percent `Dimension`s, `bottom`/`top` edge anchoring, RN flex-word spelling)
+into those raw numbers. **Every function here takes its `basis` (`{w,h,s}`)
+explicitly — there is no global viewport, on purpose.** If a host app already
+has its own resize-tracked viewport singleton, pass it in at the call site;
+don't reinvent percent/breakpoint math by hand once this subpath exists.
+
+```ts
+import { createStyles, applyStyle, pickBreakpoint, type UIStyle } from '@three/ui/style';
+
+const styles = createStyles({
+  portrait: { width: '86%', bottom: 90, flexDirection: 'column' },
+  landscape: { width: '30%', bottom: 20, flexDirection: 'row' },
+});
+
+const basis = { w: window.innerWidth, h: window.innerHeight, s: 1 };
+const bp = pickBreakpoint(basis); // 'portrait' | 'landscape' | 'tablet'
+applyStyle(panelBlock, styles[bp === 'tablet' ? 'portrait' : bp], basis);
+```
+
+`UIStyle` fields: `width`/`height`/`margin`/`padding` (`Dimension` = number |
+`'NN%'`), `flexDirection`/`justifyContent`/`alignItems` (RN spelling —
+`applyStyle` translates to this library's `'start'`/`'end'` words for you),
+`backgroundColor`/`backgroundOpacity`/`borderColor`/`borderOpacity`/
+`borderRadius`/`borderWidth`, and `bottom`/`top` (basis-edge anchoring, only
+resolved if the same call also resolves a `height`). For a caller whose real
+height comes from an aspect ratio instead of `style.height`, use
+`resolveEdgeY(style, realHeightPx, basis)` / `hiddenEdgeY(realHeightPx,
+basis)` directly rather than duplicating the anchor math by hand.
+
+## Minimal working scene
+
+```ts
+import { Block, update } from '@three/ui';
+import { Text } from '@three/ui/text/msdf';
+import { Color } from 'three';
+
+const panel = new Block({
+  width: 1.2, height: 0.4, padding: 0.05,
+  contentDirection: 'column', justifyContent: 'center', alignItems: 'center',
+  backgroundColor: new Color(0x1a1a1a), backgroundOpacity: 0.9,
+  fontFamily: './assets/Roboto-msdf.json',
+  fontTexture: './assets/Roboto-msdf.png',
+});
+
+const label = new Text({ content: 'Hello', fontSize: 0.06 });
+panel.add(label); // real flex child — no manual position needed
+
+scene.add(panel);
+
+function animate() {
+  requestAnimationFrame(animate);
+  update();               // MUST be called every frame
+  renderer.render(scene, camera);
+}
+animate();
+```
+
+## Full real `Block` options (this is the entire surface — don't invent more)
+
+```ts
+new Block({
+  width: 1, height: 0.4,
+  padding: 0.02, margin: 0.01,              // scalars, all sides — see rule 4
+  contentDirection: 'row', justifyContent: 'center', alignItems: 'center', // see rule 6
+  backgroundColor: new Color(0x1a1a1a), backgroundOpacity: 1,
+  backgroundTexture: someTexture, backgroundSize: 'cover', // 'stretch' | 'contain' | 'cover'
+  borderRadius: 0.02,      // number, or [topLeft, topRight, bottomRight, bottomLeft]
+  borderWidth: 0.005, borderColor: new Color(0xffffff), borderOpacity: 1,
+  offset: 0.01,            // z-depth nudge for nested Blocks — see rule 8
+  hiddenOverflow: true,    // real clipping-plane clipping, not fake
+  bestFit: 'none',         // 'none' | 'grow' | 'shrink' | 'auto' — text auto-sizing
+});
+```
+
+`Text`/`InlineBlock`/`Keyboard` accept all of the above plus text-specific
+fields (`content`, `fontFamily`, `fontTexture`, `fontSize`, `fontColor`,
+`fontKerning`, `fontOpacity`, `letterSpacing`, `interLine`, `textAlign`,
+`breakOn`, `whiteSpace`).
+
+## Widget-kit recipes (all follow rule 7 — YOU wire the hit-test)
+
+```ts
+// Button
+const btn = new Button({ width: 0.4, height: 0.12, onClick: () => doThing() });
+// on your own hit-test success:
+btn.press();   // fires onClick + shows pressed visual
+btn.release(); // on pointerup/pointerleave
+
+// Checkbox
+const cb = new Checkbox({ width: 0.06, height: 0.06, checked: true, onChange: (v) => {} });
+cb.toggle();
+
+// Radio + RadioGroup (mutual exclusion)
+const radios = [new Radio(), new Radio(), new Radio()];
+const group = new RadioGroup(radios, (picked) => {});
+group.pick(radios[1]!);
+
+// Switch (instant, no animation — see rule 9)
+const sw = new Switch({ width: 0.14, height: 0.06, value: true, onChange: (v) => {} });
+sw.toggle();
+
+// Slider (0..1, dragging NOT wired — you convert pointer pos to a fraction)
+const sl = new Slider({ width: 0.5, height: 0.04, value: 0.8, onChange: (v) => {} });
+sl.setValue(0.3);
+
+// ScrollView — put content in `.container`, not on the ScrollView itself
+const sv = new ScrollView({ width: 0.5, height: 0.8 });
+sv.container.add(itemA, itemB);
+sv.scrollBy(-deltaY);
+
+// Modal — put content in `.container`; optional `.backdrop` for tap-outside
+const modal = new Modal({ width: 0.6, height: 0.4, onClose: () => {} });
+modal.container.add(dialogContent);
+modal.open();
+modal.close();
+
+// Tabs — real flex row of Buttons (`.header`) + swappable pages (`.container`)
+const tabs = new Tabs({
+  width: 1, height: 0.6,
+  tabs: [{ button: { content: 'A' }, content: pageA }, { button: { content: 'B' }, content: pageB }],
+  onChange: (i) => {},
+});
+tabs.setActiveIndex(1);
+
+// Dropdown<T> — `.toggleButton` opens/closes `.list` of `.optionButtons`
+const dd = new Dropdown<'low' | 'high'>({
+  width: 0.4, height: 0.1,
+  options: [{ value: 'low', button: { content: 'Low' } }, { value: 'high', button: { content: 'High' } }],
+  onChange: (value) => {},
+});
+dd.toggle();
+dd.select(1);
+
+// Input — renders text, does NOT capture keystrokes (no DOM focus in WebGL)
+const input = new Input({ width: 0.5, height: 0.08, placeholder: 'Name', onChange: (v) => {} });
+input.setValue('typed from your own Keyboard/DOM bridge');
+```
+
+## Decision checklist
+
+- Need a container to arrange children in a row/column? → `View` (or plain `Block`).
+- Need text? → `import { Text } from '@three/ui/text/msdf'`, never from the root.
+- Need `%` sizing, breakpoints, or screen-edge (`bottom`/`top`) placement? →
+  `@three/ui/style`'s `applyStyle`/`pickBreakpoint`, not hand-rolled px math.
+- Need something tappable? → pick the matching widget-kit component, wire
+  YOUR OWN hit-test to its trigger method (rule 7). Do not expect it to
+  listen for events on its own.
+- Need a child positioned by hand, not by flex? → `autoLayout = false`
+  before `.add()` (rule 3). Do not fake it with `contentDirection`.
+- Need per-side spacing? → You can't have it (rule 4). Use nested Blocks
+  with their own scalar `margin`/`padding` instead, or a manual offset.
+- Need scrolling/dragging/keyboard capture/animation? → The widget exposes
+  the *state* (`scrollOffset`, `value`, etc.) and a setter — the actual
+  input handling and any easing is the host app's job, not this library's.

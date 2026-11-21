@@ -1,0 +1,108 @@
+{
+  "_Block-DrLr4MgG.js": {
+    "file": "chunks/Block-DrLr4MgG.js",
+    "name": "Block",
+    "imports": [
+      "_mix-B6d9xkEA.js"
+    ]
+  },
+  "_Text-CVwxbdr2.js": {
+    "file": "chunks/Text-CVwxbdr2.js",
+    "name": "Text",
+    "imports": [
+      "_mix-B6d9xkEA.js"
+    ]
+  },
+  "_View-B2FGxqMG.js": {
+    "file": "chunks/View-B2FGxqMG.js",
+    "name": "View",
+    "imports": [
+      "_Block-DrLr4MgG.js"
+    ]
+  },
+  "_dimension-BcJjNlpd.js": {
+    "file": "chunks/dimension-BcJjNlpd.js",
+    "name": "dimension"
+  },
+  "_mix-B6d9xkEA.js": {
+    "file": "chunks/mix-B6d9xkEA.js",
+    "name": "mix"
+  },
+  "_registry-hnPSEl9p.js": {
+    "file": "chunks/registry-hnPSEl9p.js",
+    "name": "registry",
+    "imports": [
+      "_Block-DrLr4MgG.js",
+      "_View-B2FGxqMG.js"
+    ]
+  },
+  "src/declarative/index.ts": {
+    "file": "declarative.js",
+    "name": "declarative",
+    "src": "src/declarative/index.ts",
+    "isEntry": true,
+    "imports": [
+      "_View-B2FGxqMG.js",
+      "_mix-B6d9xkEA.js",
+      "_dimension-BcJjNlpd.js",
+      "_registry-hnPSEl9p.js"
+    ]
+  },
+  "src/declarative/msdf.ts": {
+    "file": "declarative-msdf.js",
+    "name": "declarative-msdf",
+    "src": "src/declarative/msdf.ts",
+    "isEntry": true,
+    "imports": [
+      "_Block-DrLr4MgG.js",
+      "_Text-CVwxbdr2.js",
+      "_registry-hnPSEl9p.js"
+    ]
+  },
+  "src/index.ts": {
+    "file": "index.js",
+    "name": "index",
+    "src": "src/index.ts",
+    "isEntry": true,
+    "imports": [
+      "_Block-DrLr4MgG.js",
+      "_Text-CVwxbdr2.js",
+      "_mix-B6d9xkEA.js"
+    ]
+  },
+  "src/style/index.ts": {
+    "file": "style.js",
+    "name": "style",
+    "src": "src/style/index.ts",
+    "isEntry": true,
+    "imports": [
+      "_dimension-BcJjNlpd.js"
+    ]
+  },
+  "src/text/msdf/index.ts": {
+    "file": "msdf-text.js",
+    "name": "msdf-text",
+    "src": "src/text/msdf/index.ts",
+    "isEntry": true,
+    "imports": [
+      "_Text-CVwxbdr2.js"
+    ]
+  },
+  "src/vite/index.ts": {
+    "file": "vite.js",
+    "name": "vite",
+    "src": "src/vite/index.ts",
+    "isEntry": true
+  },
+  "src/widgets/index.ts": {
+    "file": "components.js",
+    "name": "components",
+    "src": "src/widgets/index.ts",
+    "isEntry": true,
+    "imports": [
+      "_View-B2FGxqMG.js",
+      "_Block-DrLr4MgG.js",
+      "_Text-CVwxbdr2.js"
+    ]
+  }
+}

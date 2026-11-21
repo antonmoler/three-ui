@@ -1,0 +1,1311 @@
+import {
+	Color,
+	LinearFilter,
+	TextureLoader,
+	Vector3,
+	type Scene,
+	type Material,
+	type Texture,
+} from 'three';
+import Block from '../components/Block.js';
+import Button from '../widgets/Button.js';
+import UpdateManager from '../components/core/UpdateManager.js';
+import { resolveDimension } from '../style/dimension.js';
+import { pickBreakpoint } from '../style/breakpoint.js';
+import { getUIComponentFactory } from './registry.js';
+import { GsapUIAnimationDriver } from './gsapDriver.js';
+import type {
+	MountedUI,
+	UIAnimationContext,
+	UIAnimationDriver,
+	UIAnimationPlaybackOptions,
+	UIAnimationPhase,
+	UIComponentFrame,
+	UIComponentLifecycle,
+	UIDeclarativeStyle,
+	UIFontWeight,
+	UIElement,
+	UIInteractionEvent,
+	UIKeyboardEvent,
+	UIAtlasImage,
+	UIImage,
+	UIKey,
+	UIMountOptions,
+	UINode,
+	UIResolvedSize,
+	UIRuntimeNode,
+	UIShader,
+	UIViewport,
+	UIAnchorPoint,
+	UIAnchorValue,
+} from './types.js';
+
+const JUSTIFY = { 'flex-start': 'start', 'flex-end': 'end' } as const;
+const ALIGN = { 'flex-start': 'start', 'flex-end': 'end' } as const;
+
+interface ResolvedImage {
+	texture: Texture;
+	width?: number;
+	height?: number;
+	uv: readonly [number, number, number, number];
+}
+
+interface InternalNode extends UIRuntimeNode {
+	order: number;
+	stackZ: number;
+	parent: InternalNode | null;
+	children: InternalNode[];
+	size: UIResolvedSize;
+	baseX: number;
+	baseY: number;
+	imageAspect?: number;
+	variantTextures: Map<string, ResolvedImage>;
+	imageRequest: number;
+	currentText?: string;
+	resolvedStyle: UIDeclarativeStyle;
+}
+
+const RENDER_ORDER_STRIDE = 1_000_000;
+
+const TRANSFORM_ORIGINS: Record<Exclude<UIAnchorValue, UIAnchorPoint>, UIAnchorPoint> = {
+	'top-left': { x: 0, y: 0 }, top: { x: 0.5, y: 0 }, 'top-right': { x: 1, y: 0 },
+	left: { x: 0, y: 0.5 }, center: { x: 0.5, y: 0.5 }, right: { x: 1, y: 0.5 },
+	'bottom-left': { x: 0, y: 1 }, bottom: { x: 0.5, y: 1 }, 'bottom-right': { x: 1, y: 1 },
+};
+
+function transformOrigin(value: UIAnchorValue | undefined): UIAnchorPoint {
+
+	return typeof value === 'string' ? TRANSFORM_ORIGINS[ value ] : value ?? TRANSFORM_ORIGINS.center;
+
+}
+
+function compareStack(a: InternalNode, b: InternalNode): number {
+
+	return a.stackZ - b.stackZ || a.order - b.order;
+
+}
+
+function disableDepth(material: Material | Material[]): void {
+
+	for ( const item of Array.isArray( material ) ? material : [ material ] ) {
+
+		item.depthTest = false;
+		item.depthWrite = false;
+
+	}
+
+}
+
+function componentLifecycle(block: Block): UIComponentLifecycle {
+
+	return block as unknown as UIComponentLifecycle;
+
+}
+
+interface PressInteraction {
+	node: InternalNode;
+	released: boolean;
+	inside: boolean;
+	completed: boolean;
+	releasing: boolean;
+}
+
+function imageSize(texture: Texture): { w: number; h: number; aspect: number } | undefined {
+
+	const image = texture.image as { width?: number; height?: number } | undefined;
+	const w = image?.width ?? 0;
+	const h = image?.height ?? 0;
+	return w > 0 && h > 0 ? { w, h, aspect: w / h } : undefined;
+
+}
+
+function isAtlasImage(image: UIImage): image is UIAtlasImage {
+
+	return typeof image === 'object' && !( image as Texture ).isTexture && 'src' in image && 'uv' in image;
+
+}
+
+function resolve(value: import('../style/dimension.js').Dimension | undefined, basis: number, scale: number): number | undefined {
+
+	return resolveDimension( value, basis, scale );
+
+}
+
+function constrain(value: number, min: number | undefined, max: number | undefined): number {
+
+	// Match CSS sizing: the minimum wins when it is greater than the maximum.
+	return Math.max( min ?? Number.NEGATIVE_INFINITY, Math.min( max ?? Number.POSITIVE_INFINITY, value ) );
+
+}
+
+function shaderPlayback(shader: UIShader): import('../components/core/MeshUIComponent.js').BackgroundShaderPlayback {
+
+	const autoplay = shader.playback?.autoplay ?? true;
+	const duration = shader.playback?.duration;
+	if ( duration !== undefined && duration <= 0 ) throw new RangeError( 'Shader playback duration must be positive' );
+	return {
+		name: shader.name,
+		autoplay,
+		loop: shader.playback?.loop ?? autoplay,
+		...( duration !== undefined ? { duration } : {} ),
+		active: autoplay,
+		paused: false,
+		elapsed: 0,
+	};
+
+}
+
+function backgroundShader(shader: UIShader, getSize: () => UIResolvedSize): import('../components/core/MeshUIComponent.js').BackgroundShader {
+
+	if ( shader.type === 'shine' ) {
+
+		return {
+			type: 'shine',
+			playback: shaderPlayback( shader ),
+			color: new Color( shader.color ?? 0xffffff ),
+			opacity: Math.min( 1, Math.max( 0, shader.opacity ?? 0.65 ) ),
+			width: Math.max( 0.001, shader.width ?? 0.16 ),
+			angle: Math.min( 80, Math.max( -80, shader.angle ?? 20 ) ),
+			speed: Math.max( 0.001, shader.speed ?? 0.7 ),
+		};
+
+	}
+	if ( shader.type === 'blink' ) {
+
+		return {
+			type: 'blink',
+			playback: shaderPlayback( shader ),
+			color: new Color( shader.color ?? 0xffffff ),
+			opacity: Math.min( 1, Math.max( 0, shader.opacity ?? 0.25 ) ),
+			speed: Math.max( 0.001, shader.speed ?? 1 ),
+		};
+
+	}
+	if ( shader.type === 'progress' ) {
+
+		return {
+			type: 'progress',
+			playback: shaderPlayback( shader ),
+			value: Math.min( 1, Math.max( 0, shader.value ?? 0 ) ),
+			direction: shader.direction ?? 'horizontal',
+			color: new Color( shader.color ?? 0xffffff ),
+			opacity: Math.min( 1, Math.max( 0, shader.opacity ?? 1 ) ),
+		};
+
+	}
+
+	const uniforms = Object.fromEntries( Object.entries( shader.uniforms ?? {} ).map( ( [ name, value ] ) => [ name, { value } ] ) );
+	return {
+		type: 'custom',
+		playback: shaderPlayback( shader ),
+		fragment: shader.fragment,
+		uniforms,
+		...( shader.update ? { update: time => shader.update!( { time, size: getSize(), uniforms } ) } : {} ),
+	};
+
+}
+
+function backgroundShaderStack(shader: UIShader | readonly UIShader[], getSize: () => UIResolvedSize): import('../components/core/MeshUIComponent.js').BackgroundShader[] {
+
+	return ( Array.isArray( shader ) ? shader : [ shader ] ).map( item => backgroundShader( item, getSize ) );
+
+}
+
+function normalizedFontWeight(weight: UIFontWeight): number {
+
+	const numeric = weight === 'normal' ? 400 : weight === 'bold' ? 700 : Number( weight );
+	return Math.min( 0.18, Math.max( -0.1, ( numeric - 400 ) / 300 * 0.08 ) );
+
+}
+
+function blockOptions(style: UIDeclarativeStyle, basis: UIViewport): Parameters<Block['set']>[0] {
+
+	const fontSize = resolve( style.fontSize, basis.w, basis.s ) ?? 24 * basis.s;
+
+	return {
+		...( style.margin !== undefined ? { margin: resolve( style.margin, basis.h, basis.s ) } : {} ),
+		...( style.padding !== undefined ? { padding: resolve( style.padding, basis.h, basis.s ) } : {} ),
+		...( style.flexDirection ? { contentDirection: style.flexDirection } : {} ),
+		...( style.justifyContent ? { justifyContent: JUSTIFY[ style.justifyContent as keyof typeof JUSTIFY ] ?? style.justifyContent } : {} ),
+		...( style.alignItems ? { alignItems: ALIGN[ style.alignItems as keyof typeof ALIGN ] ?? style.alignItems } : {} ),
+		...( style.backgroundColor !== undefined ? { backgroundColor: new Color( style.backgroundColor ) } : {} ),
+		...( style.opacity !== undefined ? { backgroundOpacity: style.opacity } : {} ),
+		...( style.borderColor !== undefined ? { borderColor: new Color( style.borderColor ) } : {} ),
+		...( style.borderOpacity !== undefined ? { borderOpacity: style.borderOpacity } : {} ),
+		...( style.borderRadius !== undefined ? { borderRadius: style.borderRadius * basis.s } : {} ),
+		...( style.borderWidth !== undefined ? { borderWidth: style.borderWidth * basis.s } : {} ),
+		...( style.fontSize !== undefined ? { fontSize } : {} ),
+		...( style.fontWeight !== undefined ? { fontWeight: normalizedFontWeight( style.fontWeight ) } : {} ),
+		...( style.color !== undefined ? { fontColor: new Color( style.color ) } : {} ),
+		...( style.opacity !== undefined ? { fontOpacity: Math.min( 1, Math.max( 0, style.opacity ) ) } : {} ),
+		...( style.textAlign !== undefined ? { textAlign: style.textAlign } : {} ),
+		...( style.letterSpacing !== undefined ? { letterSpacing: style.letterSpacing * basis.s / fontSize } : {} ),
+		...( style.textStrokeWidth !== undefined ? { fontOutlineWidth: Math.min( 0.45, Math.max( 0, style.textStrokeWidth * basis.s / fontSize ) ) } : {} ),
+		...( style.textStrokeColor !== undefined ? { fontOutlineColor: new Color( style.textStrokeColor ) } : {} ),
+	};
+
+}
+
+function hasPointerEvents(node: UINode): boolean {
+
+	const events = node.events;
+	return Boolean( node.focusable || events?.press || events?.pressStart || events?.pressEnd || events?.pointerEnter || events?.pointerLeave );
+
+}
+
+function isArrowKey(key: UIKey): key is 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' {
+
+	return key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight';
+
+}
+
+export class UIRoot implements MountedUI {
+
+	private scene?: Scene;
+	private root?: InternalNode;
+	private viewport?: UIViewport;
+	private textureLoader: TextureLoader = new TextureLoader();
+	private animationDriver: UIAnimationDriver = new GsapUIAnimationDriver();
+	private readonly nodes: InternalNode[] = [];
+	private readonly dynamicNodes: InternalNode[] = [];
+	private readonly interactiveNodes: InternalNode[] = [];
+	private readonly interactiveNodeSet = new Set<InternalNode>();
+	private readonly focusableNodes: InternalNode[] = [];
+	private readonly byId = new Map<string, InternalNode>();
+	private readonly ownedTextures = new Set<Texture>();
+	private readonly textureCache = new Map<string, Promise<Texture>>();
+	private readonly pressHandlers = new Map<string, Set<() => void>>();
+	private pressed?: InternalNode;
+	private pressInteraction?: PressInteraction;
+	private hovered?: InternalNode;
+	private focused?: InternalNode;
+	private readonly enteredNodes = new Set<InternalNode>();
+	private readonly disabledNodes = new Set<InternalNode>();
+	private readonly exitFinalizers = new Map<InternalNode, () => void>();
+	private readonly elements = new WeakMap<InternalNode, UIElement>();
+	private readonly hitPoint = new Vector3();
+	private readonly focusOrigin = new Vector3();
+	private readonly focusCandidate = new Vector3();
+	private lifecycle = 0;
+
+	constructor(readonly descriptor: UINode) {}
+
+	async mount(scene: Scene, options: UIMountOptions): Promise<this> {
+
+		if ( this.root ) throw new Error( 'Declarative UI is already mounted' );
+		const lifecycle = ++this.lifecycle;
+		this.scene = scene;
+		this.textureLoader = options.textureLoader ?? this.textureLoader;
+		this.animationDriver = options.animationDriver ?? this.animationDriver;
+		const loads: Promise<void>[] = [];
+		this.root = this.build( this.descriptor, null, loads, lifecycle );
+		this.interactiveNodes.sort( compareStack );
+		scene.add( this.root.block );
+		try {
+
+			await Promise.all( loads );
+			if ( lifecycle !== this.lifecycle ) return this;
+
+		} catch ( error ) {
+
+			this.destroy();
+			throw error;
+
+		}
+		this.resize( options.viewport );
+		return this;
+
+	}
+
+	private build(descriptor: UINode, parent: InternalNode | null, loads: Promise<void>[], lifecycle: number): InternalNode {
+
+		const order = this.nodes.length;
+		const ownZIndex = descriptor.style?.zIndex;
+		if ( ownZIndex !== undefined && ( !Number.isFinite( ownZIndex ) || !Number.isInteger( ownZIndex ) ) ) {
+
+			throw new RangeError( `UI zIndex must be a finite integer: ${ ownZIndex }` );
+
+		}
+		const stackZ = ownZIndex ?? parent?.stackZ ?? 0;
+		const block = getUIComponentFactory( descriptor.type )( { descriptor } );
+		const renderOrder = stackZ * RENDER_ORDER_STRIDE + order;
+		block.userData.uiRenderOrder = renderOrder;
+		block.frame.renderOrder = renderOrder;
+		disableDepth( block.frame.material );
+		componentLifecycle( block ).onUIRenderOrder?.( renderOrder );
+		const node: InternalNode = {
+			order,
+			stackZ,
+			descriptor,
+			block,
+			parent,
+			children: [],
+			size: { w: 1, h: 1 },
+			baseX: 0,
+			baseY: 0,
+			variantTextures: new Map(),
+			imageRequest: 0,
+			resolvedStyle: descriptor.style ?? {},
+			...( descriptor.text !== undefined ? { currentText: descriptor.text } : {} ),
+		};
+		if ( descriptor.shader ) block.set( { backgroundShader: backgroundShaderStack( descriptor.shader, () => node.size ) } );
+		this.nodes.push( node );
+		if ( componentLifecycle( block ).onUIFrame ) this.dynamicNodes.push( node );
+		if ( hasPointerEvents( descriptor ) || ( descriptor.id && this.pressHandlers.has( descriptor.id ) ) ) this.ensureInteractive( node );
+		if ( descriptor.focusable ) this.focusableNodes.push( node );
+		if ( descriptor.id ) {
+
+			if ( this.byId.has( descriptor.id ) ) throw new Error( `Duplicate declarative UI id: ${ descriptor.id }` );
+			this.byId.set( descriptor.id, node );
+
+		}
+		if ( descriptor.style?.position === 'absolute' ) block.autoLayout = false;
+		if ( parent?.descriptor.style?.display === 'grid' && descriptor.style?.position !== 'absolute' ) block.autoLayout = false;
+		block.visible = descriptor.visible ?? true;
+		if ( descriptor.image ) loads.push( this.applyImage( node, descriptor.image, lifecycle ) );
+		for ( const [ name, image ] of Object.entries( descriptor.variants ?? {} ) ) {
+
+			loads.push( this.resolveImage( image, lifecycle ).then( resolved => {
+
+				if ( lifecycle === this.lifecycle ) node.variantTextures.set( name, resolved );
+
+			} ) );
+
+		}
+
+		for ( const childDescriptor of descriptor.children ?? [] ) {
+
+			const child = this.build( childDescriptor, node, loads, lifecycle );
+			node.children.push( child );
+			block.add( child.block );
+
+		}
+		return node;
+
+	}
+
+	private async resolveImage(image: UIImage, lifecycle: number = this.lifecycle): Promise<ResolvedImage> {
+
+		if ( typeof image === 'string' ) return { texture: await this.loadTexture( image, lifecycle ), uv: [ 0, 0, 1, 1 ] };
+		if ( isAtlasImage( image ) ) return { texture: await this.loadTexture( image.src, lifecycle ), width: image.width, height: image.height, uv: image.uv };
+		return { texture: image, uv: [ 0, 0, 1, 1 ] };
+
+	}
+
+	private applyTexture(node: InternalNode, resolved: ResolvedImage): void {
+
+		const { texture, uv } = resolved;
+		const dimensions = resolved.width && resolved.height ?
+			{ w: resolved.width, h: resolved.height, aspect: resolved.width / resolved.height } : imageSize( texture );
+		node.imageAspect = dimensions?.aspect;
+		node.block.set( {
+			backgroundTexture: texture,
+			backgroundUV: uv,
+			backgroundOpacity: node.descriptor.style?.opacity ?? 1,
+			backgroundSize: node.descriptor.style?.imageFit ?? 'stretch',
+		} );
+
+	}
+
+	private async applyImage(node: InternalNode, image: UIImage, lifecycle: number = this.lifecycle): Promise<void> {
+
+		const resolved = await this.resolveImage( image, lifecycle );
+		if ( lifecycle === this.lifecycle ) this.applyTexture( node, resolved );
+
+	}
+
+	private loadTexture(url: string, lifecycle: number): Promise<Texture> {
+
+		const cached = this.textureCache.get( url );
+		if ( cached ) return cached;
+		const loading = new Promise<Texture>( ( resolveTexture, reject ) => {
+
+			this.textureLoader.load( url, texture => {
+
+				texture.minFilter = LinearFilter;
+				if ( lifecycle === this.lifecycle ) this.ownedTextures.add( texture );
+				else texture.dispose();
+				resolveTexture( texture );
+
+			}, undefined, reject );
+
+		} );
+		this.textureCache.set( url, loading );
+		return loading;
+
+	}
+
+	resize(viewport: UIViewport): void {
+
+		if ( !this.root ) throw new Error( 'Mount the declarative UI before resizing it' );
+		if ( viewport.w <= 0 || viewport.h <= 0 || viewport.s <= 0 ) throw new RangeError( 'Viewport values must be positive' );
+		if ( this.viewport?.w === viewport.w && this.viewport.h === viewport.h && this.viewport.s === viewport.s ) return;
+		this.viewport = viewport;
+		for ( const node of this.nodes ) this.animationDriver.stop( node.block );
+		// Stopping GSAP also prevents its onComplete callback. Finalize pending
+		// hide/deactivate transitions before rebuilding layout, otherwise an
+		// input-disabled subtree can remain visibly frozen over the next screen.
+		for ( const finish of [ ...this.exitFinalizers.values() ] ) finish();
+		this.layoutNode( this.root, { w: viewport.w, h: viewport.h, s: viewport.s } );
+		UpdateManager.update();
+		for ( const node of this.nodes ) {
+
+			node.baseX = node.block.position.x;
+			node.baseY = node.block.position.y;
+			componentLifecycle( node.block ).onUIResize?.( node.size, viewport );
+			if ( this.enteredNodes.has( node ) && node.descriptor.animation?.enter ) {
+
+				this.animationDriver.apply( this.animationContext( node ), node.descriptor.animation.enter.to );
+
+			}
+
+		}
+
+	}
+
+	/** Advances dynamic registered components without adding a second animation loop. */
+	updateComponents(frame: UIComponentFrame): void {
+
+		for ( const node of this.dynamicNodes ) {
+
+			let visible = true;
+			for ( let current: InternalNode | null = node; current; current = current.parent ) {
+
+				if ( !current.block.visible ) {
+
+					visible = false;
+					break;
+
+				}
+
+			}
+			if ( visible ) componentLifecycle( node.block ).onUIFrame?.( frame );
+
+		}
+
+	}
+
+	/** Starts a dynamic effect component such as `Particles`. */
+	playEffect(id: string): void {
+
+		const node = this.requireNode( id );
+		const play = componentLifecycle( node.block ).onUIPlay;
+		if ( !play ) throw new TypeError( `UI node "${ id }" is not a playable effect` );
+		play.call( node.block );
+
+	}
+
+	/** Stops a dynamic effect and optionally clears already emitted visuals. */
+	stopEffect(id: string, clear = false): void {
+
+		const node = this.requireNode( id );
+		const stop = componentLifecycle( node.block ).onUIStop;
+		if ( !stop ) throw new TypeError( `UI node "${ id }" is not a playable effect` );
+		stop.call( node.block, clear );
+
+	}
+
+	updateShaders(timeSeconds: number): void {
+
+		for ( const node of this.nodes ) {
+
+			if ( node.descriptor.shader && this.isVisible( node ) ) node.block.updateBackgroundShaderTime( timeSeconds );
+
+		}
+
+	}
+
+	private requireNodeShader(node: InternalNode, name: string): import('../components/core/MeshUIComponent.js').BackgroundShader {
+
+		const configured = node.block.getBackgroundShader();
+		const shaders = configured ? ( Array.isArray( configured ) ? configured : [ configured ] ) : [];
+		const shader = shaders.find( candidate => candidate.playback.name === name );
+		if ( !shader ) throw new Error( `Unknown shader "${ name }" for UI node "${ node.descriptor.id ?? node.descriptor.type }"` );
+		return shader;
+
+	}
+
+	private requireShader(id: string, name: string): import('../components/core/MeshUIComponent.js').BackgroundShader {
+
+		return this.requireNodeShader( this.requireNode( id ), name );
+
+	}
+
+	playShader(id: string, name: string): void {
+
+		const playback = this.requireShader( id, name ).playback;
+		playback.active = true;
+		playback.paused = false;
+		playback.startedAt = undefined;
+		playback.elapsed = 0;
+
+	}
+
+	pauseShader(id: string, name: string): void {
+
+		const playback = this.requireShader( id, name ).playback;
+		if ( playback.active ) playback.paused = true;
+
+	}
+
+	resumeShader(id: string, name: string): void {
+
+		const playback = this.requireShader( id, name ).playback;
+		if ( !playback.active ) return;
+		playback.paused = false;
+		playback.startedAt = undefined;
+
+	}
+
+	stopShader(id: string, name: string): void {
+
+		const playback = this.requireShader( id, name ).playback;
+		playback.active = false;
+		playback.paused = false;
+		playback.startedAt = undefined;
+		playback.elapsed = 0;
+
+	}
+
+	setShaderProgress(id: string, name: string, value: number): void {
+
+		this.setNodeShaderProgress( this.requireNode( id ), name, value );
+
+	}
+
+	private setNodeShaderProgress(node: InternalNode, name: string, value: number): void {
+
+		const configured = node.block.getBackgroundShader();
+		const shaders = configured ? ( Array.isArray( configured ) ? configured : [ configured ] ) : [];
+		const index = shaders.findIndex( candidate => candidate.playback.name === name );
+		const shader = shaders[ index ];
+		if ( !shader ) throw new Error( `Unknown shader "${ name }" for UI node "${ node.descriptor.id ?? node.descriptor.type }"` );
+		if ( shader.type !== 'progress' ) throw new TypeError( `UI shader "${ name }" is not a progress shader` );
+		shader.value = Math.min( 1, Math.max( 0, value ) );
+		const uniforms = node.block.backgroundEffectUniforms[ index ];
+		if ( uniforms ) uniforms.value.value = shader.value;
+
+	}
+
+	private layoutNode(node: InternalNode, basis: UIViewport): void {
+
+		const breakpoint = pickBreakpoint( this.viewport! );
+		const style = { ...node.descriptor.style, ...node.descriptor.responsive?.[ breakpoint ] };
+		node.resolvedStyle = style;
+		node.block.autoLayout = style.position !== 'absolute' && node.parent?.resolvedStyle.display !== 'grid';
+		const natural = node.descriptor.image instanceof Object ? imageSize( node.descriptor.image as Texture ) : undefined;
+		const aspect = style.aspectRatio ?? node.imageAspect;
+		const left = resolve( style.left, basis.w, basis.s );
+		const right = resolve( style.right, basis.w, basis.s );
+		const top = resolve( style.top, basis.h, basis.s );
+		const bottom = resolve( style.bottom, basis.h, basis.s );
+		let w = resolve( style.width, basis.w, basis.s );
+		let h = resolve( style.height, basis.h, basis.s );
+		const minWidth = resolve( style.minWidth, basis.w, basis.s );
+		const maxWidth = resolve( style.maxWidth, basis.w, basis.s );
+		const minHeight = resolve( style.minHeight, basis.h, basis.s );
+		const maxHeight = resolve( style.maxHeight, basis.h, basis.s );
+		// Match CSS absolute positioning: when both opposing insets are present
+		// and that axis has no explicit size, stretch through the remaining space.
+		// This keeps fixed-size decorations and fluid rails in one coordinate
+		// system across responsive aspect ratios.
+		if ( w === undefined && left !== undefined && right !== undefined ) w = basis.w - left - right;
+		if ( h === undefined && top !== undefined && bottom !== undefined ) h = basis.h - top - bottom;
+		if ( w !== undefined ) w = constrain( w, minWidth, maxWidth );
+		if ( h !== undefined ) h = constrain( h, minHeight, maxHeight );
+		if ( w !== undefined && h === undefined && aspect ) h = constrain( w / aspect, minHeight, maxHeight );
+		if ( h !== undefined && w === undefined && aspect ) w = constrain( h * aspect, minWidth, maxWidth );
+		if ( w === undefined ) w = constrain( natural ? natural.w * basis.s : ( node === this.root ? basis.w : 1 ), minWidth, maxWidth );
+		if ( h === undefined ) h = constrain( natural ? natural.h * basis.s : ( node === this.root ? basis.h : 1 ), minHeight, maxHeight );
+		node.size = { w, h };
+		node.block.set( { width: w, height: h, ...blockOptions( style, basis ) } );
+		if ( style.position === 'absolute' || node === this.root ) {
+
+			let x = resolve( style.x, basis.w, basis.s ) ?? 0;
+			let y = resolve( style.y, basis.h, basis.s ) ?? 0;
+			if ( left !== undefined ) x = -basis.w / 2 + left + w / 2;
+			else if ( right !== undefined ) x = basis.w / 2 - right - w / 2;
+			if ( top !== undefined ) y = basis.h / 2 - top - h / 2;
+			else if ( bottom !== undefined ) y = -basis.h / 2 + bottom + h / 2;
+			node.block.position.set( x, y, node.block.position.z );
+
+		}
+
+		if ( style.display === 'grid' ) {
+
+			const columns = Math.max( 1, Math.floor( style.gridTemplateColumns ?? 1 ) );
+			const childStyle = ( child: InternalNode ) => ( {
+				...child.descriptor.style,
+				...child.descriptor.responsive?.[ breakpoint ],
+			} );
+			const flowChildren = node.children.filter( child => childStyle( child ).position !== 'absolute' );
+			const rows = Math.max( 1, Math.ceil( flowChildren.length / columns ) );
+			const gap = resolve( style.gap, w, basis.s ) ?? 0;
+			const cellW = Math.max( 0, ( w - gap * ( columns - 1 ) ) / columns );
+			const cellH = Math.max( 0, ( h - gap * ( rows - 1 ) ) / rows );
+			let flowIndex = 0;
+			for ( const child of node.children ) {
+
+				if ( childStyle( child ).position === 'absolute' ) {
+
+					this.layoutNode( child, { w, h, s: basis.s } );
+					continue;
+
+				}
+				const index = flowIndex++;
+				const column = index % columns;
+				const row = Math.floor( index / columns );
+				this.layoutNode( child, { w: cellW, h: cellH, s: basis.s } );
+				child.block.position.set(
+					-w / 2 + cellW / 2 + column * ( cellW + gap ),
+					h / 2 - cellH / 2 - row * ( cellH + gap ),
+					child.block.position.z,
+				);
+
+			}
+
+		} else {
+
+			for ( const child of node.children ) this.layoutNode( child, { w, h, s: basis.s } );
+
+		}
+
+	}
+
+	private animationContext(node: InternalNode): UIAnimationContext {
+
+		return {
+			block: node.block,
+			size: node.size,
+			baseX: node.baseX,
+			baseY: node.baseY,
+			transformOrigin: transformOrigin( node.resolvedStyle.transformOrigin ),
+		};
+
+	}
+
+	private play(phase: 'enter' | 'exit' | 'idle' | 'press'): void {
+
+		for ( const node of this.nodes ) {
+
+			const animation = node.descriptor.animation?.[ phase ];
+			if ( animation ) this.animationDriver.play( this.animationContext( node ), animation );
+
+		}
+
+	}
+
+	animate(id: string, phase: UIAnimationPhase, options?: UIAnimationPlaybackOptions): boolean {
+
+		const node = this.byId.get( id );
+		return node ? this.animateNode( node, phase, options ) : false;
+
+	}
+
+	private animateNode(node: InternalNode, phase: UIAnimationPhase, options?: UIAnimationPlaybackOptions): boolean {
+
+		const animation = node.descriptor.animation?.[ phase ];
+		if ( !animation ) return false;
+		if ( phase === 'enter' ) this.enteredNodes.add( node );
+		if ( phase === 'exit' ) this.enteredNodes.delete( node );
+		this.animationDriver.play( this.animationContext( node ), animation, options );
+		return true;
+
+	}
+
+	show(id: string): void {
+
+		const node = this.requireNode( id );
+		this.cancelExit( node );
+		node.block.visible = true;
+		if ( !this.animate( id, 'enter' ) ) this.enteredNodes.add( node );
+
+	}
+
+	hide(id: string): void {
+
+		const node = this.requireNode( id );
+		this.enteredNodes.delete( node );
+		const finish = this.trackExit( node, () => { node.block.visible = false; } );
+		if ( !this.animateNode( node, 'exit', { onComplete: finish } ) ) finish();
+
+	}
+
+	private cancelExit(node: InternalNode): void {
+
+		if ( !this.exitFinalizers.delete( node ) ) return;
+		this.animationDriver.stop( node.block );
+
+	}
+
+	private trackExit(node: InternalNode, complete: () => void): () => void {
+
+		this.cancelExit( node );
+		let pending = true;
+		const finish = (): void => {
+
+			if ( !pending || this.exitFinalizers.get( node ) !== finish ) return;
+			pending = false;
+			this.exitFinalizers.delete( node );
+			complete();
+
+		};
+		this.exitFinalizers.set( node, finish );
+		return finish;
+
+	}
+
+	private visit(node: InternalNode, callback: (current: InternalNode) => void): void {
+
+		callback( node );
+		for ( const child of node.children ) this.visit( child, callback );
+
+	}
+
+	activate(id: string): void {
+
+		const node = this.requireNode( id );
+		if ( node.block.visible && !this.disabledNodes.has( node ) ) return;
+		this.cancelExit( node );
+		this.disabledNodes.delete( node );
+		node.block.visible = true;
+		if ( !this.animateNode( node, 'enter' ) ) this.enteredNodes.add( node );
+
+	}
+
+	deactivate(id: string): void {
+
+		const node = this.requireNode( id );
+		if ( this.disabledNodes.has( node ) && this.exitFinalizers.has( node ) ) return;
+		for ( let current: InternalNode | null | undefined = this.focused; current; current = current.parent ) {
+
+			if ( current === node ) {
+
+				this.clearFocus();
+				break;
+
+			}
+
+		}
+		this.disabledNodes.add( node );
+		this.visit( node, current => this.animationDriver.stop( current.block ) );
+		const finish = this.trackExit( node, () => {
+
+			this.visit( node, current => this.animationDriver.stop( current.block ) );
+			node.block.visible = false;
+
+		} );
+		if ( !this.animateNode( node, 'exit', { onComplete: finish } ) ) finish();
+
+	}
+
+	setImage(id: string, image: UIImage): void {
+
+		this.setNodeImage( this.requireNode( id ), image );
+
+	}
+
+	/** Sets an element's local position and makes it the base for later named animations. */
+	setRuntimePosition(id: string, x: number, y: number): void {
+
+		const node = this.requireNode( id );
+		node.block.position.x = x;
+		node.block.position.y = y;
+		node.baseX = x;
+		node.baseY = y;
+
+	}
+
+	/**
+	 * Merges `patch` into a node's own `style` and re-runs layout for the
+	 * whole tree so the change takes effect immediately.
+	 *
+	 * Needed because `resize()` (fired automatically off the canvas's own
+	 * ResizeObserver — see UIRuntime) re-resolves every node's style against
+	 * the NEW viewport, but the style VALUES themselves are whatever was
+	 * captured once in this node's own descriptor at mount time — a caller
+	 * that computed e.g. a `width` from `getViewport()` at build time (to
+	 * clamp it against the real screen) has no way to update that captured
+	 * figure for the new screen size on its own otherwise, since `descriptor`
+	 * is `readonly` at the type level (its top-level binding can't be
+	 * swapped) but its nested `style` object is a plain mutable object
+	 * underneath — this writes through that, then reflows.
+	 *
+	 * A full-tree relayout (not just this node's own subtree) because an
+	 * absolute node's `layoutNode()` pass reads its BASIS from the parent
+	 * chain, and re-deriving just that chain here would duplicate `resize()`'s
+	 * own logic for no real gain — this method is expected to be called
+	 * rarely (a handful of times per orientation change), not per frame.
+	 */
+	setStyle(id: string, patch: Partial<UINode['style']>): void {
+
+		if ( !this.root || !this.viewport ) throw new Error( 'Mount the declarative UI before calling setStyle' );
+		const node = this.requireNode( id );
+		( node.descriptor as { style?: UINode['style'] } ).style = { ...node.descriptor.style, ...patch };
+		this.layoutNode( this.root, { w: this.viewport.w, h: this.viewport.h, s: this.viewport.s } );
+		UpdateManager.update();
+
+	}
+
+	private setNodeImage(node: InternalNode, image: UIImage): void {
+
+		const request = ++node.imageRequest;
+		const lifecycle = this.lifecycle;
+		void this.resolveImage( image, lifecycle ).then( resolved => {
+
+			if ( lifecycle !== this.lifecycle || request !== node.imageRequest ) return;
+			this.applyTexture( node, resolved );
+
+		} );
+
+	}
+
+	setVariant(id: string, variant: string): void {
+
+		this.setNodeVariant( this.requireNode( id ), variant );
+
+	}
+
+	private setNodeVariant(node: InternalNode, variant: string): void {
+
+		const resolved = node.variantTextures.get( variant );
+		if ( !resolved ) throw new Error( `Unknown image variant "${ variant }" for UI node "${ node.descriptor.id ?? node.descriptor.type }"` );
+		++node.imageRequest;
+		this.applyTexture( node, resolved );
+
+	}
+
+	setText(id: string, text: string): void {
+
+		this.setNodeText( this.requireNode( id ), text );
+
+	}
+
+	private setNodeText(node: InternalNode, text: string): void {
+
+		if ( node.currentText === text ) return;
+		node.currentText = text;
+		node.block.set( { content: text } );
+
+	}
+
+	private element(node: InternalNode): UIElement {
+
+		let element = this.elements.get( node );
+		if ( element ) return element;
+		element = {
+			setImage: image => { this.setNodeImage( node, image ); },
+			setVariant: variant => { this.setNodeVariant( node, variant ); },
+			setText: text => { this.setNodeText( node, text ); },
+			show: () => {
+
+				node.block.visible = true;
+				if ( !this.animateNode( node, 'enter' ) ) this.enteredNodes.add( node );
+
+			},
+			hide: () => {
+
+				this.enteredNodes.delete( node );
+				if ( !this.animateNode( node, 'exit', { onComplete: () => { node.block.visible = false; } } ) ) node.block.visible = false;
+
+			},
+			animate: (name, options) => {
+
+				if ( !this.animateNode( node, name, options ) ) throw new Error( `Unknown animation "${ name }" for UI node "${ node.descriptor.id ?? node.descriptor.type }"` );
+
+			},
+			playShader: name => {
+
+				const playback = this.requireNodeShader( node, name ).playback;
+				playback.active = true;
+				playback.paused = false;
+				playback.startedAt = undefined;
+				playback.elapsed = 0;
+
+			},
+			stopShader: name => {
+
+				const playback = this.requireNodeShader( node, name ).playback;
+				playback.active = false;
+				playback.paused = false;
+				playback.startedAt = undefined;
+				playback.elapsed = 0;
+
+			},
+			setShaderProgress: (name, value) => { this.setNodeShaderProgress( node, name, value ); },
+		};
+		this.elements.set( node, element );
+		return element;
+
+	}
+
+	private interactionEvent(target: InternalNode, currentTarget: InternalNode = target): UIInteractionEvent {
+
+		return {
+			target: this.element( target ),
+			currentTarget: this.element( currentTarget ),
+			ui: this,
+		};
+
+	}
+
+	onPress(id: string, handler: () => void): void {
+
+		let handlers = this.pressHandlers.get( id );
+		if ( !handlers ) {
+
+			handlers = new Set();
+			this.pressHandlers.set( id, handlers );
+
+		}
+		handlers.add( handler );
+		const node = this.byId.get( id );
+		if ( node ) this.ensureInteractive( node );
+
+	}
+
+	focus(id: string): void {
+
+		const node = this.requireNode( id );
+		if ( !node.descriptor.focusable ) throw new Error( `UI node "${ id }" is not keyboard-focusable` );
+		if ( !this.isVisible( node ) ) return;
+		this.setFocused( node );
+
+	}
+
+	clearFocus(): void { this.setFocused( undefined ); }
+
+	private setFocused(node: InternalNode | undefined): void {
+
+		if ( node === this.focused ) return;
+		const previous = this.focused;
+		this.focused = node;
+		if ( previous ) previous.descriptor.events?.blur?.( this.interactionEvent( previous ) );
+		if ( node ) node.descriptor.events?.focus?.( this.interactionEvent( node ) );
+
+	}
+
+	private moveFocus(key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): boolean {
+
+		const modal = this.topModal();
+		const eligible = (node: InternalNode): boolean => this.isVisible( node ) && ( !modal || node.descriptor.modalExempt || this.isInside( node, modal ) );
+		if ( !this.focused || !eligible( this.focused ) ) {
+
+			for ( const node of this.focusableNodes ) {
+
+				if ( !eligible( node ) ) continue;
+				this.setFocused( node );
+				return true;
+
+			}
+			return false;
+
+		}
+		this.root?.block.updateMatrixWorld( true );
+		this.focused.block.getWorldPosition( this.focusOrigin );
+		let best: InternalNode | undefined;
+		let bestScore = Number.POSITIVE_INFINITY;
+		for ( const candidate of this.focusableNodes ) {
+
+			if ( candidate === this.focused || !eligible( candidate ) ) continue;
+			candidate.block.getWorldPosition( this.focusCandidate );
+			const dx = this.focusCandidate.x - this.focusOrigin.x;
+			const dy = this.focusCandidate.y - this.focusOrigin.y;
+			const primary = key === 'ArrowRight' ? dx : key === 'ArrowLeft' ? -dx : key === 'ArrowUp' ? dy : -dy;
+			if ( primary <= 0.001 ) continue;
+			const cross = key === 'ArrowRight' || key === 'ArrowLeft' ? Math.abs( dy ) : Math.abs( dx );
+			const score = primary + cross * 2;
+			if ( score < bestScore ) {
+
+				best = candidate;
+				bestScore = score;
+
+			}
+
+		}
+		if ( !best ) return false;
+		this.setFocused( best );
+		return true;
+
+	}
+
+	private dispatchPress(node: InternalNode): void {
+
+		node.descriptor.events?.press?.( this.interactionEvent( node ) );
+		if ( node.descriptor.id ) for ( const handler of this.pressHandlers.get( node.descriptor.id ) ?? [] ) handler();
+
+	}
+
+	keyDown(key: UIKey): boolean {
+
+		const modal = this.topModal();
+		const target = this.focused && this.isVisible( this.focused ) && ( !modal || this.focused.descriptor.modalExempt || this.isInside( this.focused, modal ) ) ? this.focused : undefined;
+		let defaultPrevented = false;
+		let propagationStopped = false;
+		let currentTargetElement: UIElement | undefined;
+		let callbackHandled = false;
+		if ( target ) {
+
+			const controller = this;
+			const event: UIKeyboardEvent = {
+				key,
+				target: this.element( target ),
+				get currentTarget() { return currentTargetElement!; },
+				ui: controller,
+				preventDefault: () => { defaultPrevented = true; },
+				stopPropagation: () => { propagationStopped = true; },
+				get defaultPrevented() { return defaultPrevented; },
+			};
+			for ( let current: InternalNode | null = target; current && !propagationStopped; current = current.parent ) {
+
+				const handler = current.descriptor.events?.keyDown;
+				if ( !handler ) continue;
+				currentTargetElement = this.element( current );
+				handler( event );
+				callbackHandled = true;
+
+			}
+
+		}
+		if ( defaultPrevented ) return true;
+		if ( isArrowKey( key ) ) return this.moveFocus( key ) || callbackHandled;
+		if ( key === 'Enter' && target ) {
+
+			this.dispatchPress( target );
+			return true;
+
+		}
+		return callbackHandled;
+
+	}
+
+	private ensureInteractive(node: InternalNode): void {
+
+		if ( this.interactiveNodeSet.has( node ) ) return;
+		this.interactiveNodeSet.add( node );
+		this.interactiveNodes.push( node );
+		this.interactiveNodes.sort( ( a, b ) => a.order - b.order );
+
+	}
+
+	private requireNode(id: string): InternalNode {
+
+		const node = this.byId.get( id );
+		if ( !node ) throw new Error( `Unknown UI node: "${ id }"` );
+		return node;
+
+	}
+
+	enter(): void {
+
+		for ( const node of this.nodes ) this.enteredNodes.add( node );
+		this.play( 'enter' );
+		this.play( 'idle' );
+
+	}
+
+	exit(): void {
+
+		this.enteredNodes.clear();
+		this.play( 'exit' );
+
+	}
+
+	find(id: string): UIRuntimeNode | undefined {
+
+		return this.byId.get( id );
+
+	}
+
+	private hit(node: InternalNode, x: number, y: number): boolean {
+
+		const local = node.block.worldToLocal( this.hitPoint.set( x, y, 0 ) );
+		return Math.abs( local.x ) <= node.size.w / 2 && Math.abs( local.y ) <= node.size.h / 2;
+
+	}
+
+	private isVisible(node: InternalNode): boolean {
+
+		for ( let current: InternalNode | null = node; current; current = current.parent ) {
+
+			if ( !current.block.visible || this.disabledNodes.has( current ) ) return false;
+
+		}
+		return true;
+
+	}
+
+	private isRendered(node: InternalNode): boolean {
+
+		for ( let current: InternalNode | null = node; current; current = current.parent ) {
+
+			if ( !current.block.visible ) return false;
+
+		}
+		return true;
+
+	}
+
+	private isInside(node: InternalNode, ancestor: InternalNode): boolean {
+
+		for ( let current: InternalNode | null = node; current; current = current.parent ) {
+
+			if ( current === ancestor ) return true;
+
+		}
+		return false;
+
+	}
+
+	private topModal(): InternalNode | undefined {
+
+		let top: InternalNode | undefined;
+		for ( const node of this.nodes ) if ( node.descriptor.modal && this.isRendered( node ) && ( !top || compareStack( node, top ) > 0 ) ) top = node;
+		return top;
+
+	}
+
+	private hitInteractive(x: number, y: number): InternalNode | undefined {
+
+		this.root?.block.updateMatrixWorld( true );
+		const modal = this.topModal();
+		for ( let i = this.interactiveNodes.length - 1; i >= 0; i-- ) {
+
+			const node = this.interactiveNodes[ i ]!;
+			if ( modal && !node.descriptor.modalExempt && !this.isInside( node, modal ) ) continue;
+			if ( !this.isVisible( node ) ) continue;
+			if ( this.hit( node, x, y ) ) return node;
+
+		}
+		return undefined;
+
+	}
+
+	pointerMove(x: number, y: number): boolean {
+
+		const next = this.hitInteractive( x, y );
+		if ( next === this.hovered ) return next !== undefined;
+		const previous = this.hovered;
+		this.hovered = next;
+		if ( previous ) previous.descriptor.events?.pointerLeave?.( this.interactionEvent( previous ) );
+		if ( next ) next.descriptor.events?.pointerEnter?.( this.interactionEvent( next ) );
+		return next !== undefined;
+
+	}
+
+	pointerDown(x: number, y: number): boolean {
+
+		// Keep a completed tap atomic: another tap must not kill its release tween.
+		if ( this.pressInteraction?.released ) return true;
+		const node = this.hitInteractive( x, y );
+		if ( !node ) return false;
+		this.pressed = node;
+		if ( node.descriptor.focusable ) this.setFocused( node );
+		if ( node.block instanceof Button ) node.block.press();
+		node.descriptor.events?.pressStart?.( this.interactionEvent( node ) );
+		const animation = node.descriptor.animation?.press;
+		if ( animation ) {
+
+			const interaction: PressInteraction = { node, released: false, inside: false, completed: false, releasing: false };
+			this.pressInteraction = interaction;
+			this.animationDriver.play( this.animationContext( node ), animation, { onComplete: () => {
+
+				interaction.completed = true;
+				if ( interaction.released ) this.finishPressInteraction( interaction );
+
+			} } );
+
+		} else this.pressInteraction = undefined;
+		return true;
+
+	}
+
+	private finishPressInteraction(interaction: PressInteraction): void {
+
+		if ( this.pressInteraction !== interaction ) return;
+		const release = interaction.node.descriptor.animation?.release;
+		if ( release && !interaction.releasing ) {
+
+			interaction.releasing = true;
+			this.animationDriver.play( this.animationContext( interaction.node ), release, { onComplete: () => {
+
+				this.completePressInteraction( interaction );
+
+			} } );
+			return;
+
+		}
+		this.completePressInteraction( interaction );
+
+	}
+
+	private completePressInteraction(interaction: PressInteraction): void {
+
+		if ( this.pressInteraction !== interaction ) return;
+		this.pressInteraction = undefined;
+		const press = interaction.node.descriptor.animation?.press;
+		if ( press?.from ) this.animationDriver.apply( this.animationContext( interaction.node ), press.from );
+		if ( interaction.inside ) this.dispatchPress( interaction.node );
+
+	}
+
+	pointerUp(x: number, y: number): boolean {
+
+		const node = this.pressed;
+		if ( !node ) return false;
+		this.pressed = undefined;
+		this.hovered = undefined;
+		if ( node.block instanceof Button ) node.block.release();
+		node.descriptor.events?.pressEnd?.( this.interactionEvent( node ) );
+		const inside = this.hitInteractive( x, y ) === node;
+		const interaction = this.pressInteraction;
+		if ( interaction?.node === node ) {
+
+			interaction.released = true;
+			interaction.inside = inside;
+			if ( interaction.completed ) this.finishPressInteraction( interaction );
+
+		} else if ( inside ) this.dispatchPress( node );
+		return true;
+
+	}
+
+	destroy(): void {
+
+		++this.lifecycle;
+		for ( const node of this.nodes ) {
+
+			this.animationDriver.stop( node.block );
+			componentLifecycle( node.block ).onUIDispose?.();
+
+		}
+		if ( this.root ) {
+
+			this.scene?.remove( this.root.block );
+			this.root.block.clear();
+
+		}
+		for ( const texture of this.ownedTextures ) texture.dispose();
+		this.ownedTextures.clear();
+		this.textureCache.clear();
+		this.pressHandlers.clear();
+		this.interactiveNodes.length = 0;
+		this.interactiveNodeSet.clear();
+		this.focusableNodes.length = 0;
+		this.nodes.length = 0;
+		this.dynamicNodes.length = 0;
+		this.byId.clear();
+		this.enteredNodes.clear();
+		this.disabledNodes.clear();
+		this.exitFinalizers.clear();
+		this.root = undefined;
+		this.scene = undefined;
+		this.viewport = undefined;
+		this.pressed = undefined;
+		this.pressInteraction = undefined;
+		this.hovered = undefined;
+		this.focused = undefined;
+
+	}
+
+}

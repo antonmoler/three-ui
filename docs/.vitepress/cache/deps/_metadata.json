@@ -1,0 +1,79 @@
+{
+  "hash": "e0845a2a",
+  "configHash": "bc5c63f7",
+  "lockfileHash": "d1b5fcef",
+  "browserHash": "78b1fb7c",
+  "optimized": {
+    "vue": {
+      "src": "../../../../../../node_modules/.bun/vue@3.5.41+ff0372d108591aba/node_modules/vue/dist/vue.runtime.esm-bundler.js",
+      "file": "vue.js",
+      "fileHash": "bea054ef",
+      "needsInterop": false
+    },
+    "vitepress > @vue/devtools-api": {
+      "src": "../../../../../../node_modules/.bun/@vue+devtools-api@7.7.10/node_modules/@vue/devtools-api/dist/index.js",
+      "file": "vitepress___@vue_devtools-api.js",
+      "fileHash": "43720d4c",
+      "needsInterop": false
+    },
+    "vitepress > @vueuse/core": {
+      "src": "../../../../../../node_modules/.bun/@vueuse+core@12.8.2+ff0372d108591aba/node_modules/@vueuse/core/index.mjs",
+      "file": "vitepress___@vueuse_core.js",
+      "fileHash": "7b4d95f3",
+      "needsInterop": false
+    },
+    "vitepress > @vueuse/integrations/useFocusTrap": {
+      "src": "../../../../../../node_modules/.bun/@vueuse+integrations@12.8.2+7684aacfcba5b330/node_modules/@vueuse/integrations/useFocusTrap.mjs",
+      "file": "vitepress___@vueuse_integrations_useFocusTrap.js",
+      "fileHash": "99cad2c8",
+      "needsInterop": false
+    },
+    "vitepress > mark.js/src/vanilla.js": {
+      "src": "../../../../../../node_modules/.bun/mark.js@8.11.1/node_modules/mark.js/src/vanilla.js",
+      "file": "vitepress___mark__js_src_vanilla__js.js",
+      "fileHash": "b902f71f",
+      "needsInterop": false
+    },
+    "vitepress > minisearch": {
+      "src": "../../../../../../node_modules/.bun/minisearch@7.2.0/node_modules/minisearch/dist/es/index.js",
+      "file": "vitepress___minisearch.js",
+      "fileHash": "e0aa14e4",
+      "needsInterop": false
+    },
+    "three": {
+      "src": "../../../../../../node_modules/.bun/three@0.183.2/node_modules/three/build/three.module.js",
+      "file": "three.js",
+      "fileHash": "e7451e83",
+      "needsInterop": false
+    },
+    "three/addons/controls/OrbitControls.js": {
+      "src": "../../../../../../node_modules/.bun/three@0.183.2/node_modules/three/examples/jsm/controls/OrbitControls.js",
+      "file": "three_addons_controls_OrbitControls__js.js",
+      "fileHash": "afa88be9",
+      "needsInterop": false
+    },
+    "gsap": {
+      "src": "../../../../../../node_modules/.bun/gsap@3.15.0/node_modules/gsap/index.js",
+      "file": "gsap.js",
+      "fileHash": "a332a61e",
+      "needsInterop": false
+    },
+    "three/examples/jsm/utils/BufferGeometryUtils.js": {
+      "src": "../../../../../../node_modules/.bun/three@0.183.2/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js",
+      "file": "three_examples_jsm_utils_BufferGeometryUtils__js.js",
+      "fileHash": "ac7bd08e",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-FFPULLUL": {
+      "file": "chunk-FFPULLUL.js"
+    },
+    "chunk-PM4SSDCQ": {
+      "file": "chunk-PM4SSDCQ.js"
+    },
+    "chunk-PYVW3FSD": {
+      "file": "chunk-PYVW3FSD.js"
+    }
+  }
+}

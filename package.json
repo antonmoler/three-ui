@@ -1,0 +1,121 @@
+{
+  "name": "@three/ui",
+  "version": "6.5.4",
+  "description": "A fork of three-mesh-ui (a library on top of three.js for creating 3D user interfaces), converted to TypeScript with real types and split into tree-shakable subpath exports (e.g. text backends under @three/ui/text/*).",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "peerDependencies": {
+    "@playcanvas/font-tools": ">=0.1.2",
+    "gsap": "^3.15.0",
+    "three": ">=0.185.1",
+    "sharp": "^0.34.5",
+    "vite": "^7.3.6"
+  },
+  "peerDependenciesMeta": {
+    "@playcanvas/font-tools": {
+      "optional": true
+    },
+    "gsap": {
+      "optional": true
+    },
+    "sharp": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "dev": "bunx vite --host",
+    "build:lib": "bunx --bun vite build --config vite.lib.config.ts && bunx tsc -p tsconfig.build.json",
+    "watch:lib": "bunx --bun vite build --config vite.lib.config.ts --watch & bunx tsc -p tsconfig.build.json --watch & wait",
+    "build:demo": "bunx --bun vite build",
+    "docs:dev": "vitepress dev docs --host 0.0.0.0",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs --host 0.0.0.0",
+    "preview": "bunx --bun vite preview",
+    "test": "bun test tests",
+    "typecheck": "bunx tsc --noEmit -p tsconfig.json",
+    "prepublishOnly": "bun run typecheck && bun test tests && bun run build:lib"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./text/msdf": {
+      "source": "./src/text/msdf/index.ts",
+      "types": "./dist/text/msdf/index.d.ts",
+      "import": "./dist/msdf-text.js"
+    },
+    "./widgets": {
+      "source": "./src/widgets/index.ts",
+      "types": "./dist/widgets/index.d.ts",
+      "import": "./dist/widgets.js"
+    },
+    "./style": {
+      "source": "./src/style/index.ts",
+      "types": "./dist/style/index.d.ts",
+      "import": "./dist/style.js"
+    },
+    "./declarative": {
+      "source": "./src/declarative/index.ts",
+      "types": "./dist/declarative/index.d.ts",
+      "import": "./dist/declarative.js"
+    },
+    "./declarative/msdf": {
+      "source": "./src/declarative/msdf/index.ts",
+      "types": "./dist/declarative/msdf/index.d.ts",
+      "import": "./dist/declarative-msdf.js"
+    },
+    "./vite": {
+      "source": "./src/vite/index.ts",
+      "types": "./dist/vite/index.d.ts",
+      "import": "./dist/vite.js"
+    },
+    "./vite/client": {
+      "types": "./dist/client.d.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antonmoler/three-ui.git"
+  },
+  "homepage": "https://github.com/antonmoler/three-ui#readme",
+  "bugs": {
+    "url": "https://github.com/antonmoler/three-ui/issues"
+  },
+  "keywords": [
+    "three.js",
+    "ui",
+    "user-interface",
+    "vr",
+    "ar",
+    "virtual reality",
+    "webXR"
+  ],
+  "author": "felix mariotto",
+  "license": "MIT",
+  "devDependencies": {
+    "@fontsource-variable/fredoka": "^5.3.0",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@playcanvas/font-tools": "0.1.2",
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.186.0",
+    "gsap": "^3.15.0",
+    "sharp": "^0.34.5",
+    "vite": "^7.3.6",
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.41"
+  }
+}
