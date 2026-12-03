@@ -70,9 +70,10 @@ export interface BackgroundUniforms {
 	u_borderRadiusBottomLeft: Uniform<number>;
 	u_borderOpacity: Uniform<number>;
 	u_size: Uniform<Vector2>;
+	/** 1 when the shader stack has a shine effect (read by app code; not by the shader). */
+	u_shaderType: Uniform<number>;
 	u_tSize: Uniform<Vector2>;
 	u_uvRect: Uniform<Vector4>;
-	u_shaderType: Uniform<number>;
 	u_shaderTime: Uniform<number>;
 	u_shineColor: Uniform<Color>;
 	u_shineOpacity: Uniform<number>;
@@ -107,6 +108,33 @@ export interface MaterialManagerInstance {
 	_makeBackgroundMaterial(): ShaderMaterial;
 	rebuildBackgroundMaterial(): void;
 	updateClippingPlanes(value?: Plane[]): void;
+	_cullFrame(): void;
+}
+
+/** Same planes, compared by value (normal and constant). */
+function samePlanes(a: readonly Plane[], b: readonly Plane[] | undefined): boolean {
+
+	if ( !b || a.length !== b.length ) return false;
+	for ( let i = 0; i < a.length; i++ ) {
+
+		const p = a[ i ]!, q = b[ i ]!;
+		if ( p.constant !== q.constant || !p.normal.equals( q.normal ) ) return false;
+
+	}
+	return true;
+
+}
+
+/** Whether a UI ancestor hides its overflow: without one, a component has no clipping planes. */
+function hasClippingAncestor(component: MeshUIComponentInstance): boolean {
+
+	for ( let node = component.parentUI; node; node = node.parentUI ) {
+
+		if ( node.getHiddenOverflow() ) return true;
+
+	}
+	return false;
+
 }
 
 /**
@@ -132,6 +160,8 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 		declare fontMaterial?: ShaderMaterial;
 		declare clippingPlanes?: Plane[];
 		declare size?: Vector2;
+		/** The frame was hidden by _cullFrame (not by the app). */
+		declare _frameCulled?: boolean;
 
 		constructor(...args: any[]) {
 
@@ -190,7 +220,9 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 
 			const uv = this.getBackgroundUV();
 			this.backgroundUniforms.u_uvRect.value.set( uv[ 0 ], uv[ 1 ], uv[ 2 ], uv[ 3 ] );
-			this.backgroundUniforms.u_tSize.value.set( texture.image.width * uv[ 2 ], texture.image.height * uv[ 3 ] );
+			// a texture still loading has no image yet: its size comes with the set() after the load
+			const image = texture.image as { width?: number; height?: number } | null | undefined;
+			this.backgroundUniforms.u_tSize.value.set( ( image?.width ?? 1 ) * uv[ 2 ], ( image?.height ?? 1 ) * uv[ 3 ] );
 
 			if ( this.size ) this.backgroundUniforms.u_size.value.copy( this.size );
 
@@ -268,6 +300,39 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 				this.backgroundUniforms.u_borderRadiusTopRight.value = borderRadius;
 				this.backgroundUniforms.u_borderRadiusBottomRight.value = borderRadius;
 				this.backgroundUniforms.u_borderRadiusBottomLeft.value = borderRadius;
+
+			}
+
+			this._cullFrame();
+
+		}
+
+		/**
+		 * The background shader's alpha is u_opacity × everything else (texture, effects,
+		 * custom shaders only change the color under it) plus the border's: with both at
+		 * zero the frame draws nothing, so skip its draw call. Only ever un-hides a frame
+		 * it hid itself — a frame hidden by the app stays hidden.
+		 */
+		_cullFrame(): void {
+
+			const frame = ( this as unknown as { frame?: { visible: boolean } } ).frame;
+			if ( !frame ) return;
+			const uniforms = this.backgroundUniforms;
+			const invisible = uniforms.u_opacity.value === 0 &&
+				!( uniforms.u_borderWidth.value > 0 && uniforms.u_borderOpacity.value > 0 );
+			if ( invisible ) {
+
+				if ( frame.visible ) {
+
+					frame.visible = false;
+					this._frameCulled = true;
+
+				}
+
+			} else if ( this._frameCulled ) {
+
+				frame.visible = true;
+				this._frameCulled = false;
 
 			}
 
@@ -471,9 +536,17 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 		 */
 		updateClippingPlanes(value?: Plane[]): void {
 
+			// The common case — nothing above hides its overflow — allocates nothing
+			if ( value === undefined && !hasClippingAncestor( this as unknown as MeshUIComponentInstance ) ) {
+
+				if ( this.clippingPlanes && this.clippingPlanes.length === 0 ) return;
+				value = [];
+
+			}
+
 			const newClippingPlanes = value !== undefined ? value : this.getClippingPlanes();
 
-			if ( JSON.stringify( newClippingPlanes ) !== JSON.stringify( this.clippingPlanes ) ) {
+			if ( !samePlanes( newClippingPlanes, this.clippingPlanes ) ) {
 
 				this.clippingPlanes = newClippingPlanes;
 
@@ -618,7 +691,10 @@ void main() {
 	// original 0.08 support cutoff here prevents the empty glyph quad from
 	// becoming a solid rectangle while still allowing the silhouette to grow.
 	float supportCutoff = u_outlineExpand > 0.001 ? 0.08 : fieldCutoff;
-	if ( outlineField < supportCutoff ) discard;
+	// The cutoff's own edge, antialiased over a screen pixel: cut outright
+	// (discard), a thick outline it trims gets a stair-stepped rim.
+	float support = clamp( ( outlineField - supportCutoff ) / max( fwidth( outlineField ), 0.0001 ) + 0.5, 0.0, 1.0 );
+	if ( support <= 0.0 ) discard;
 
 	float fillAlpha = sampleAlpha( 0.5 - u_weight );
 	float outlineThreshold = 0.5 - u_weight - u_outlineWidth;
@@ -634,8 +710,8 @@ void main() {
 		outlineAlpha = max( outlineAlpha, sampleAlphaAt( vUv + vec2( -outlineDiagonal.x, outlineDiagonal.y ), outlineThreshold ) );
 	}
 
-	fillAlpha *= u_opacity;
-	outlineAlpha *= u_opacity;
+	fillAlpha *= u_opacity * support;
+	outlineAlpha *= u_opacity * support;
 
 	// this is useful to avoid z-fighting when quads overlap because of kerning
 	if ( outlineAlpha < 0.02) discard;
@@ -694,7 +770,6 @@ uniform float u_borderOpacity;
 uniform vec2 u_size;
 uniform vec2 u_tSize;
 uniform vec4 u_uvRect;
-uniform int u_shaderType;
 uniform float u_time;
 ${ customDeclarations }
 uniform int u_backgroundMapping;

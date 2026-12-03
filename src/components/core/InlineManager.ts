@@ -45,6 +45,7 @@ export interface InlineManagerInstance {
 	calculateGrowFit(): void;
 	calculateShrinkFit(): void;
 	calculateAutoFit(): void;
+	_fitText(minFontMultiplier: number, maxFontMultiplier: number, extensible: boolean): void;
 	computeLines(): LineList;
 	calculateHeight(fontMultiplier: number): number;
 	computeLineWidth(line: Line): number;
@@ -148,145 +149,85 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 
 		calculateGrowFit(): void {
 
-			const box = this as unknown as BoxLike;
-			const INNER_HEIGHT = box.getHeight() - ( ( box.padding as number ) * 2 || 0 );
-
-			//Iterative method to find a fontSize of text children that text will fit into container
-			let iterations = 1;
-			const heightTolerance = 0.075;
-			const firstText = this.childrenInlines.find( inlineComponent => inlineComponent.isText )!;
-
-			let minFontMultiplier = 1;
-			let maxFontMultiplier = 2;
-			let fontMultiplier = firstText._fitFontSize ? firstText._fitFontSize / firstText.getFontSize() : 1;
-			let textHeight;
-
-			do {
-
-				textHeight = this.calculateHeight( fontMultiplier );
-
-				if ( textHeight > INNER_HEIGHT ) {
-
-					if ( fontMultiplier <= minFontMultiplier ) { // can't shrink text
-
-						this.childrenInlines.forEach( inlineComponent => {
-
-							if ( inlineComponent.isInlineBlock ) return;
-
-							// ensure fontSize does not shrink
-							inlineComponent._fitFontSize = inlineComponent.getFontSize();
-
-						} );
-
-						break;
-
-					}
-
-					maxFontMultiplier = fontMultiplier;
-					fontMultiplier -= ( maxFontMultiplier - minFontMultiplier ) / 2;
-
-				} else {
-
-					if ( Math.abs( INNER_HEIGHT - textHeight ) < heightTolerance ) break;
-
-					if ( Math.abs( fontMultiplier - maxFontMultiplier ) < 5e-10 ) maxFontMultiplier *= 2;
-
-					minFontMultiplier = fontMultiplier;
-					fontMultiplier += ( maxFontMultiplier - minFontMultiplier ) / 2;
-
-				}
-
-			} while ( ++iterations <= 10 );
+			this._fitText( 1, 2, true );
 
 		}
 
 		calculateShrinkFit(): void {
 
-			const box = this as unknown as BoxLike;
-			const INNER_HEIGHT = box.getHeight() - ( ( box.padding as number ) * 2 || 0 );
+			this._fitText( 0, 1, false );
 
-			// Iterative method to find a fontSize of text children that text will fit into container
-			let iterations = 1;
-			const heightTolerance = 0.075;
-			const firstText = this.childrenInlines.find( inlineComponent => inlineComponent.isText )!;
-
-			let minFontMultiplier = 0;
-			let maxFontMultiplier = 1;
-			let fontMultiplier = firstText._fitFontSize ? firstText._fitFontSize / firstText.getFontSize() : 1;
-			let textHeight;
-
-			do {
-
-				textHeight = this.calculateHeight( fontMultiplier );
-
-				if ( textHeight > INNER_HEIGHT ) {
-
-					maxFontMultiplier = fontMultiplier;
-					fontMultiplier -= ( maxFontMultiplier - minFontMultiplier ) / 2;
-
-				} else {
-
-					if ( fontMultiplier >= maxFontMultiplier ) { // can't grow text
-
-						this.childrenInlines.forEach( inlineComponent => {
-
-							if ( inlineComponent.isInlineBlock ) return;
-
-							// ensure fontSize does not grow
-							inlineComponent._fitFontSize = inlineComponent.getFontSize();
-
-						} );
-
-						break;
-
-					}
-
-					if ( Math.abs( INNER_HEIGHT - textHeight ) < heightTolerance ) break;
-
-					minFontMultiplier = fontMultiplier;
-					fontMultiplier += ( maxFontMultiplier - minFontMultiplier ) / 2;
-
-				}
-
-			} while ( ++iterations <= 10 );
 		}
 
 		calculateAutoFit(): void {
 
+			this._fitText( 0, 2, true );
+
+		}
+
+		/**
+		 * Binary search of the font size multiplier that makes the texts fill the inner
+		 * height, between minFontMultiplier (grow: the set size is the floor) and
+		 * maxFontMultiplier (shrink: the set size is the ceiling; grow/auto: doubled while
+		 * the text still fits at it). Ends on the largest size found that fits.
+		 * @private
+		 */
+		_fitText(minFontMultiplier: number, maxFontMultiplier: number, extensible: boolean): void {
+
 			const box = this as unknown as BoxLike;
 			const INNER_HEIGHT = box.getHeight() - ( ( box.padding as number ) * 2 || 0 );
 
-			//Iterative method to find a fontSize of text children that text will fit into container
-			let iterations = 1;
-			const heightTolerance = 0.075;
+			// relative: the UI's units can be meters or pixels
+			const heightTolerance = INNER_HEIGHT * 0.005;
+			const floor = minFontMultiplier;
 			const firstText = this.childrenInlines.find( inlineComponent => inlineComponent.isText )!;
 
-			let minFontMultiplier = 0;
-			let maxFontMultiplier = 2;
 			let fontMultiplier = firstText._fitFontSize ? firstText._fitFontSize / firstText.getFontSize() : 1;
-			let textHeight;
+			let bestFit = -1;
+			let lastFits = false;
 
-			do {
+			for ( let iterations = 1; iterations <= 10; iterations++ ) {
 
-				textHeight = this.calculateHeight( fontMultiplier );
+				const textHeight = this.calculateHeight( fontMultiplier );
+				lastFits = textHeight <= INNER_HEIGHT;
 
-				if ( textHeight > INNER_HEIGHT ) {
+				if ( !lastFits ) {
+
+					if ( fontMultiplier <= floor ) { // can't shrink text
+
+						this.calculateHeight( 1 );
+						return;
+
+					}
 
 					maxFontMultiplier = fontMultiplier;
 					fontMultiplier -= ( maxFontMultiplier - minFontMultiplier ) / 2;
 
 				} else {
 
-					if ( Math.abs( INNER_HEIGHT - textHeight ) < heightTolerance ) break;
+					bestFit = Math.max( bestFit, fontMultiplier );
 
-					if ( Math.abs( fontMultiplier - maxFontMultiplier ) < 5e-10 ) maxFontMultiplier *= 2;
+					if ( !extensible && fontMultiplier >= maxFontMultiplier ) { // can't grow text
+
+						this.calculateHeight( 1 );
+						return;
+
+					}
+
+					if ( INNER_HEIGHT - textHeight < heightTolerance ) return;
+
+					if ( extensible && Math.abs( fontMultiplier - maxFontMultiplier ) < 5e-10 ) maxFontMultiplier *= 2;
 
 					minFontMultiplier = fontMultiplier;
 					fontMultiplier += ( maxFontMultiplier - minFontMultiplier ) / 2;
 
 				}
 
-			} while ( ++iterations <= 10 );
+			}
+
+			// out of iterations on a size that overflows: back to the largest one that fit
+			if ( !lastFits && bestFit >= 0 ) this.calculateHeight( bestFit );
+
 		}
 
 		/**

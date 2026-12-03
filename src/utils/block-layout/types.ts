@@ -27,4 +27,6 @@ export interface LayoutContainerBox {
 	getJustifyContent(): string;
 	getAlignItems(): string;
 	getChildrenSideSum(side: 'width' | 'height'): number;
+	/** Space between consecutive children along the main axis. */
+	getGap(): number;
 }

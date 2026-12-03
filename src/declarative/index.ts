@@ -38,7 +38,7 @@ export type {
 	UIStateValue,
 } from './UIState.js';
 export { GsapUIAnimationDriver } from './gsapDriver.js';
-export { UIInstancedParticleRenderer, UIParticleSystem } from './ParticleSystem.js';
+export { UIInstancedParticleRenderer, UIParticleSystem, registerParticles } from './ParticleSystem.js';
 export { registerUIComponent } from './registry.js';
 export type {
 	MountedUI,

@@ -9,7 +9,10 @@ interface Disposable extends Object3D {
 /** Recursively erase THE CHILDREN of the passed object */
 function deepDelete(object3D: Object3D): void {
 
-	object3D.children.forEach( ( child ) => {
+	// from the end: remove() splices the array being walked
+	for ( let i = object3D.children.length - 1; i >= 0; i-- ) {
+
+		const child = object3D.children[ i ]!;
 
 		if ( child.children.length > 0 ) deepDelete( child );
 
@@ -20,11 +23,10 @@ function deepDelete(object3D: Object3D): void {
 		const disposable = child as Disposable;
 		if ( disposable.material ) disposable.material.dispose();
 
-		if ( disposable.geometry ) disposable.geometry.dispose();
+		// the frames' plane geometry is one shared by every frame
+		if ( disposable.geometry && !disposable.geometry.userData.sharedUIGeometry ) disposable.geometry.dispose();
 
-	} );
-
-	object3D.children = [];
+	}
 
 }
 

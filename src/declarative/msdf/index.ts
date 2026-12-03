@@ -32,6 +32,12 @@ function resolveFont(descriptor: UINode): UIFontResource {
 
 }
 
+/** Block options mirrored onto the glyph label. */
+const TEXT_KEYS = [
+	'content', 'fontSize', 'fontColor', 'fontOpacity', 'fontWeight',
+	'fontOutlineWidth', 'fontOutlineColor', 'textAlign', 'letterSpacing',
+] as const;
+
 class DeclarativeMSDFText extends Block {
 
 	private label?: Text;
@@ -84,18 +90,16 @@ class DeclarativeMSDFText extends Block {
 
 		super.set( options );
 		if ( !this.label ) return;
-		const textOptions = {
-			...( typeof options.content === 'string' ? { content: options.content } : {} ),
-			...( options.fontSize !== undefined ? { fontSize: options.fontSize } : {} ),
-			...( options.fontColor !== undefined ? { fontColor: options.fontColor } : {} ),
-			...( options.fontOpacity !== undefined ? { fontOpacity: options.fontOpacity } : {} ),
-			...( options.fontWeight !== undefined ? { fontWeight: options.fontWeight } : {} ),
-			...( options.fontOutlineWidth !== undefined ? { fontOutlineWidth: options.fontOutlineWidth } : {} ),
-			...( options.fontOutlineColor !== undefined ? { fontOutlineColor: options.fontOutlineColor } : {} ),
-			...( options.textAlign !== undefined ? { textAlign: options.textAlign } : {} ),
-			...( options.letterSpacing !== undefined ? { letterSpacing: options.letterSpacing } : {} ),
-		};
-		if ( Object.keys( textOptions ).length ) this.label.set( textOptions );
+		// Forward only text keys; nothing is allocated for layout-only sets.
+		let textOptions: Record<string, unknown> | undefined;
+		for ( const key of TEXT_KEYS ) {
+
+			const value = options[ key ];
+			if ( value === undefined || ( key === 'content' && typeof value !== 'string' ) ) continue;
+			( textOptions ??= {} )[ key ] = value;
+
+		}
+		if ( textOptions ) this.label.set( textOptions );
 
 	}
 

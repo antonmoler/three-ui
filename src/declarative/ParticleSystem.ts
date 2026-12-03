@@ -10,6 +10,7 @@ import {
 } from 'three';
 
 import View from '../widgets/View.js';
+import { registerUIComponent } from './registry.js';
 import type {
 	UIComponentFrame,
 	UIComponentLifecycle,
@@ -74,9 +75,13 @@ export class UIInstancedParticleRenderer implements UIParticleRenderer {
 	} );
 	private readonly transform = new Object3D();
 	private readonly color = new Color();
+	/** Color value last written to each instance slot; parsing is skipped while it is unchanged. */
+	private readonly slotColors: unknown[];
+	private drawnCount = 0;
 
 	constructor(capacity: number) {
 
+		this.slotColors = new Array( capacity );
 		this.colors = new InstancedBufferAttribute( new Float32Array( capacity * 3 ), 3 );
 		this.colors.setUsage( DynamicDrawUsage );
 		this.geometry.setAttribute( 'particleColor', this.colors );
@@ -89,8 +94,13 @@ export class UIInstancedParticleRenderer implements UIParticleRenderer {
 
 	draw(particles: readonly UIParticle[]): void {
 
-		this.object.count = particles.length;
-		for ( let index = 0; index < particles.length; index++ ) {
+		const count = particles.length;
+		// Nothing alive now or last frame: skip the buffer re-upload.
+		if ( count === 0 && this.drawnCount === 0 ) return;
+		this.drawnCount = count;
+		this.object.count = count;
+		let colorsChanged = false;
+		for ( let index = 0; index < count; index++ ) {
 
 			const particle = particles[ index ]!;
 			this.transform.position.set( particle.x, particle.y, 0 );
@@ -98,11 +108,19 @@ export class UIInstancedParticleRenderer implements UIParticleRenderer {
 			this.transform.scale.set( particle.width, particle.height, 1 );
 			this.transform.updateMatrix();
 			this.object.setMatrixAt( index, this.transform.matrix );
-			this.color.set( particle.color ).toArray( this.colors.array, index * 3 );
+			// Color strings are parsed only when a slot's color changes (swap-remove, spawn, onUpdate).
+			// (A Color object may be mutated in place, so objects are always rewritten.)
+			if ( typeof particle.color === 'object' || this.slotColors[ index ] !== particle.color ) {
+
+				this.slotColors[ index ] = particle.color;
+				this.color.set( particle.color ).toArray( this.colors.array, index * 3 );
+				colorsChanged = true;
+
+			}
 
 		}
-		this.object.instanceMatrix.needsUpdate = true;
-		this.colors.needsUpdate = true;
+		if ( count > 0 ) this.object.instanceMatrix.needsUpdate = true;
+		if ( colorsChanged ) this.colors.needsUpdate = true;
 
 	}
 
@@ -114,6 +132,16 @@ export class UIInstancedParticleRenderer implements UIParticleRenderer {
 		this.material.dispose();
 
 	}
+
+}
+
+/**
+ * Registers the `type: 'Particles'` component. Optional: mount() also loads it
+ * on demand, but registering up front keeps mounting synchronous.
+ */
+export function registerParticles(): void {
+
+	registerUIComponent( 'Particles', ( { descriptor } ) => new UIParticleSystem( descriptor.particles ) );
 
 }
 
@@ -130,6 +158,10 @@ export class UIParticleSystem extends View implements UIComponentLifecycle {
 	private accumulator = 0;
 	private emitting: boolean;
 	private disposed = false;
+	/** Particles handed to the renderer last frame. */
+	private drawnCount = 0;
+	/** Reused per-frame payload for `onUpdate` (no allocation per particle). */
+	private readonly updateFrame = { delta: 0, time: 0, width: 1, height: 1 };
 
 	constructor(options: UIParticleOptions = {}, random: () => number = Math.random) {
 
@@ -198,6 +230,8 @@ export class UIParticleSystem extends View implements UIComponentLifecycle {
 	onUIFrame(frame: UIComponentFrame): void {
 
 		if ( this.disposed ) return;
+		// Idle emitter whose empty state was already drawn: no per-frame work.
+		if ( !this.emitting && this.particles.length === 0 && this.drawnCount === 0 ) return;
 		const delta = Math.min( Math.max( frame.delta, 0 ), 0.05 );
 		if ( this.emitting ) {
 
@@ -212,6 +246,16 @@ export class UIParticleSystem extends View implements UIComponentLifecycle {
 		}
 		const accelerationX = this.options.accelerationX ?? 0;
 		const accelerationY = this.options.accelerationY ?? -90;
+		const onUpdate = this.options.onUpdate;
+		const updateFrame = this.updateFrame;
+		if ( onUpdate ) {
+
+			updateFrame.delta = delta;
+			updateFrame.time = frame.time;
+			updateFrame.width = this.boundsWidth;
+			updateFrame.height = this.boundsHeight;
+
+		}
 		for ( let index = this.particles.length - 1; index >= 0; index-- ) {
 
 			const particle = this.particles[ index ]!;
@@ -229,15 +273,11 @@ export class UIParticleSystem extends View implements UIComponentLifecycle {
 			particle.x += ( particle.vx + sway ) * delta;
 			particle.y += particle.vy * delta;
 			particle.rotation += particle.angularVelocity * delta;
-			this.options.onUpdate?.( particle, {
-				delta,
-				time: frame.time,
-				width: this.boundsWidth,
-				height: this.boundsHeight,
-			} );
+			onUpdate?.( particle, updateFrame );
 
 		}
 		this.particleRenderer.draw( this.particles );
+		this.drawnCount = this.particles.length;
 
 	}
 
@@ -265,6 +305,7 @@ export class UIParticleSystem extends View implements UIComponentLifecycle {
 
 			this.particles.length = 0;
 			this.particleRenderer.draw( this.particles );
+			this.drawnCount = 0;
 
 		}
 

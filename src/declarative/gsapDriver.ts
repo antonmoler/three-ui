@@ -1,4 +1,5 @@
 import gsap from 'gsap';
+import type Block from '../components/Block.js';
 import type {
 	UIAnimation,
 	UIAnimationContext,
@@ -36,85 +37,130 @@ function resolveState(state: UIAnimationState, context: UIAnimationContext): Par
 
 }
 
-function pivot(context: UIAnimationContext): { x: number; y: number } {
+/** Block fields written directly by the opacity fast path (no `set()` per tick). */
+interface OpacityTarget {
+	backgroundOpacity?: number;
+	fontOpacity?: number;
+	backgroundUniforms: { u_opacity: { value: number } };
+}
 
-	const origin = context.transformOrigin ?? { x: 0.5, y: 0.5 };
-	return {
-		x: ( origin.x - 0.5 ) * context.size.w,
-		y: ( 0.5 - origin.y ) * context.size.h,
-	};
+interface ProxyEntry {
+	proxy: TweenProxy;
+	context: UIAnimationContext;
+	/** Subtree renders text, so font opacity must go through `set()` to reach the glyph materials. */
+	hasText: boolean;
+}
+
+// Pivot math is written out per axis so tween setters allocate nothing per tick.
+function pivotX(context: UIAnimationContext): number {
+
+	return ( ( context.transformOrigin?.x ?? 0.5 ) - 0.5 ) * context.size.w;
 
 }
 
-function transformedPivot(context: UIAnimationContext): { x: number; y: number } {
+function pivotY(context: UIAnimationContext): number {
 
-	const point = pivot( context );
-	const scale = context.block.scale.x;
+	return ( 0.5 - ( context.transformOrigin?.y ?? 0.5 ) ) * context.size.h;
+
+}
+
+/** How far the pivot moved under the block's current scale and rotation. */
+function pivotShiftX(context: UIAnimationContext, px: number, py: number): number {
+
+	if ( px === 0 && py === 0 ) return 0;
 	const rotation = context.block.rotation.z;
-	const cos = Math.cos( rotation );
-	const sin = Math.sin( rotation );
-	return {
-		x: scale * ( cos * point.x - sin * point.y ),
-		y: scale * ( sin * point.x + cos * point.y ),
-	};
+	return context.block.scale.x * ( Math.cos( rotation ) * px - Math.sin( rotation ) * py ) - px;
 
 }
 
-function offsets(context: UIAnimationContext): { x: number; y: number } {
+function pivotShiftY(context: UIAnimationContext, px: number, py: number): number {
 
-	const point = pivot( context );
-	const transformed = transformedPivot( context );
-	return {
-		x: context.block.position.x - context.baseX - point.x + transformed.x,
-		y: context.block.position.y - context.baseY - point.y + transformed.y,
-	};
+	if ( px === 0 && py === 0 ) return 0;
+	const rotation = context.block.rotation.z;
+	return context.block.scale.x * ( Math.sin( rotation ) * px + Math.cos( rotation ) * py ) - py;
+
+}
+
+function offsetX(context: UIAnimationContext): number {
+
+	return context.block.position.x - context.baseX + pivotShiftX( context, pivotX( context ), pivotY( context ) );
+
+}
+
+function offsetY(context: UIAnimationContext): number {
+
+	return context.block.position.y - context.baseY + pivotShiftY( context, pivotX( context ), pivotY( context ) );
 
 }
 
 function applyPosition(context: UIAnimationContext, x: number, y: number): void {
 
-	const point = pivot( context );
-	const transformed = transformedPivot( context );
-	context.block.position.x = context.baseX + x + point.x - transformed.x;
-	context.block.position.y = context.baseY + y + point.y - transformed.y;
+	const px = pivotX( context );
+	const py = pivotY( context );
+	context.block.position.x = context.baseX + x - pivotShiftX( context, px, py );
+	context.block.position.y = context.baseY + y - pivotShiftY( context, px, py );
 
 }
 
-function createProxy(context: UIAnimationContext): TweenProxy {
+function subtreeHasText(block: Block): boolean {
 
+	let found = false;
+	block.traverse( object => { if ( ( object as { isText?: boolean } ).isText ) found = true; } );
+	return found;
+
+}
+
+const FONT_OPACITY = { fontOpacity: 1 };
+
+function createProxy(entry: ProxyEntry): TweenProxy {
+
+	const context = entry.context;
 	return {
 		get opacity() { return context.block.getBackgroundOpacity(); },
 		// Declarative Text renders its glyphs through a child MSDF material while
 		// Image/Panel render through the block background. Treat abstract opacity
 		// as node opacity and update both channels, so identical enter/exit specs
 		// fade every component type instead of hiding text abruptly on completion.
-		set opacity(value: number) { context.block.set( { backgroundOpacity: value, fontOpacity: value } ); },
+		// Background opacity goes straight to its uniform (the property stays in
+		// sync for later layout passes); only text-bearing subtrees pay for set().
+		set opacity(value: number) {
+
+			const target = context.block as unknown as OpacityTarget;
+			if ( target.backgroundOpacity !== value ) {
+
+				target.backgroundOpacity = value;
+				target.backgroundUniforms.u_opacity.value = value;
+
+			}
+			if ( !entry.hasText ) target.fontOpacity = value;
+			else if ( target.fontOpacity !== value ) {
+
+				FONT_OPACITY.fontOpacity = value;
+				context.block.set( FONT_OPACITY );
+
+			}
+
+		},
 		get scale() { return context.block.scale.x; },
 		set scale(value: number) {
 
-			const current = offsets( context );
+			const x = offsetX( context );
+			const y = offsetY( context );
 			context.block.scale.set( value, value, 1 );
-			applyPosition( context, current.x, current.y );
+			applyPosition( context, x, y );
 
 		},
-		get x() { return offsets( context ).x; },
-		set x(value: number) {
-
-			applyPosition( context, value, offsets( context ).y );
-
-		},
-		get y() { return offsets( context ).y; },
-		set y(value: number) {
-
-			applyPosition( context, offsets( context ).x, value );
-
-		},
+		get x() { return offsetX( context ); },
+		set x(value: number) { applyPosition( context, value, offsetY( context ) ); },
+		get y() { return offsetY( context ); },
+		set y(value: number) { applyPosition( context, offsetX( context ), value ); },
 		get rotation() { return context.block.rotation.z; },
 		set rotation(value: number) {
 
-			const current = offsets( context );
+			const x = offsetX( context );
+			const y = offsetY( context );
 			context.block.rotation.z = value;
-			applyPosition( context, current.x, current.y );
+			applyPosition( context, x, y );
 
 		},
 	};
@@ -123,18 +169,24 @@ function createProxy(context: UIAnimationContext): TweenProxy {
 
 export class GsapUIAnimationDriver implements UIAnimationDriver {
 
-	private proxies = new Map<number, { proxy: TweenProxy; context: UIAnimationContext }>();
+	private readonly entries = new Map<number, ProxyEntry>();
 
 	private proxy(context: UIAnimationContext): TweenProxy {
 
-		let entry = this.proxies.get( context.block.id );
+		let entry = this.entries.get( context.block.id );
 		if ( !entry ) {
 
-			const stableContext = { ...context };
-			entry = { proxy: createProxy( stableContext ), context: stableContext };
-			this.proxies.set( context.block.id, entry );
+			const created = { context: { ...context }, hasText: subtreeHasText( context.block ) } as ProxyEntry;
+			created.proxy = createProxy( created );
+			this.entries.set( context.block.id, created );
+			entry = created;
 
-		} else Object.assign( entry.context, context );
+		} else {
+
+			Object.assign( entry.context, context );
+			entry.hasText = subtreeHasText( context.block );
+
+		}
 		return entry.proxy;
 
 	}
@@ -142,6 +194,8 @@ export class GsapUIAnimationDriver implements UIAnimationDriver {
 	play(context: UIAnimationContext, animation: UIAnimation, options?: UIAnimationPlaybackOptions): gsap.core.Tween {
 
 		const proxy = this.proxy( context );
+		// Killing fires each replaced tween's onInterrupt, so callers never lose
+		// their completion (press feedback, exits, timelines).
 		gsap.killTweensOf( proxy );
 		const to = {
 			...resolveState( animation.to, context ),
@@ -151,6 +205,7 @@ export class GsapUIAnimationDriver implements UIAnimationDriver {
 			repeat: animation.repeat ?? 0,
 			yoyo: animation.yoyo ?? false,
 			onComplete: options?.onComplete,
+			onInterrupt: options?.onInterrupt,
 		};
 		if ( animation.from ) return gsap.fromTo( proxy, resolveState( animation.from, context ), to );
 		return gsap.to( proxy, to );
@@ -164,10 +219,26 @@ export class GsapUIAnimationDriver implements UIAnimationDriver {
 
 	}
 
-	stop(block: import('../components/Block.js').default): void {
+	/** Running tweens keep playing against the new layout base and size. */
+	rebase(context: UIAnimationContext): void {
 
-		const entry = this.proxies.get( block.id );
+		const entry = this.entries.get( context.block.id );
+		if ( entry ) Object.assign( entry.context, context );
+
+	}
+
+	stop(block: Block): void {
+
+		const entry = this.entries.get( block.id );
 		if ( entry ) gsap.killTweensOf( entry.proxy );
+
+	}
+
+	dispose(): void {
+
+		const entries = [ ...this.entries.values() ];
+		this.entries.clear();
+		for ( const entry of entries ) gsap.killTweensOf( entry.proxy );
 
 	}
 

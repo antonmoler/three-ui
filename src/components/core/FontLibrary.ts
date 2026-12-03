@@ -63,7 +63,10 @@ function setFontFamily(component: FontConsumer, fontFamily: string | FontJSON): 
 		// Ensure the font json is processed
 		_buildFriendlyKerningValues( fontFamily );
 
-		records[ component.id ]!.json = fontFamily;
+		const record = records[ component.id ]!;
+		record.json = fontFamily;
+		// a URL still loading for it must not replace this font when it arrives
+		record.jsonURL = undefined;
 
 		component._updateFontFamily( fontFamily );
 
@@ -77,8 +80,21 @@ Called by MeshUIComponent after fontTexture was set
 When done, it calls MeshUIComponent.update, to actually display
 the text with the loaded font.
 
+`url` is the atlas URL (or an `addFont` name), or an already loaded Texture.
+
  */
-function setFontTexture(component: FontConsumer, url: string): void {
+function setFontTexture(component: FontConsumer, url: string | Texture): void {
+
+	if ( typeof url !== 'string' ) {
+
+		const record = records[ component.id ];
+		// a URL still loading for it must not replace this texture when it arrives
+		if ( record ) record.textureURL = undefined;
+		_prepareTexture( url );
+		component._updateFontTexture( url );
+		return;
+
+	}
 
 	// if this font was never asked for, we load it
 	if ( requiredFontTextures.indexOf( url ) === -1 ) {
@@ -87,9 +103,7 @@ function setFontTexture(component: FontConsumer, url: string): void {
 
 		textureLoader.load( url, ( texture ) => {
 
-			texture.generateMipmaps = false;
-			texture.minFilter = LinearFilter;
-			texture.magFilter = LinearFilter;
+			_prepareTexture( texture );
 
 			fontTextures[ url ] = texture;
 
@@ -120,6 +134,22 @@ function setFontTexture(component: FontConsumer, url: string): void {
 		component._updateFontTexture( fontTextures[ url ]! );
 
 	}
+
+}
+
+/** MSDF atlases are sampled without mipmaps: the distance field does the antialiasing. */
+function _prepareTexture(texture: Texture): void {
+
+	texture.generateMipmaps = false;
+	texture.minFilter = LinearFilter;
+	texture.magFilter = LinearFilter;
+
+}
+
+/** Drop what is kept about a component (it's disposed): no more callbacks into it, no reference kept. */
+function forget(component: Pick<FontConsumer, 'id'>): void {
+
+	delete records[ component.id ];
 
 }
 
@@ -230,13 +260,7 @@ font with specified name will be overwritten, but components using it won't be u
 */
 function addFont(name: string, json: FontJSON, texture?: Texture): void {
 
-	if ( texture ) {
-
-		texture.generateMipmaps = false;
-		texture.minFilter = LinearFilter;
-		texture.magFilter = LinearFilter;
-
-	}
+	if ( texture ) _prepareTexture( texture );
 
 	requiredFontFamilies.push( name );
 	fontFamilies[ name ] = json;
@@ -256,7 +280,8 @@ const FontLibrary = {
 	setFontFamily,
 	setFontTexture,
 	getFontOf,
-	addFont
+	addFont,
+	forget
 };
 
 export default FontLibrary;

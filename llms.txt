@@ -169,6 +169,7 @@ animate();
 new Block({
   width: 1, height: 0.4,
   padding: 0.02, margin: 0.01,              // scalars, all sides — see rule 4
+  gap: 0.02,                                // space BETWEEN flex children along contentDirection only
   contentDirection: 'row', justifyContent: 'center', alignItems: 'center', // see rule 6
   backgroundColor: new Color(0x1a1a1a), backgroundOpacity: 1,
   backgroundTexture: someTexture, backgroundSize: 'cover', // 'stretch' | 'contain' | 'cover'
@@ -255,6 +256,8 @@ input.setValue('typed from your own Keyboard/DOM bridge');
   listen for events on its own.
 - Need a child positioned by hand, not by flex? → `autoLayout = false`
   before `.add()` (rule 3). Do not fake it with `contentDirection`.
+- Need even spacing between flex children? → `gap` on the container (not
+  before the first or after the last child; adds to their margins).
 - Need per-side spacing? → You can't have it (rule 4). Use nested Blocks
   with their own scalar `margin`/`padding` instead, or a manual offset.
 - Need scrolling/dragging/keyboard capture/animation? → The widget exposes

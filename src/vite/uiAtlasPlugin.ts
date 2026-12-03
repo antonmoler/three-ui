@@ -1,11 +1,18 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import sharp from 'sharp';
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite';
+
+import { asBytes, fileExists, loadSharp, pruneCache, resolvePosix, toPosixPath, touch, writeFileAtomic } from './cache.js';
 
 const VIRTUAL_PREFIX = '\0three-ui-atlas:';
 const IMAGE_IMPORT = /(?:from\s*|import\s*)[ '"`]([^'"`]+\.(?:webp|png|jpe?g))[ '"`]/gi;
+/** Whole-line `//` comments: a commented-out import must not pack (or require) its image. */
+const LINE_COMMENT = /^[ \t]*\/\/.*$/gm;
+/** Bump when the atlas file layout or encoding changes. */
+const ATLAS_CACHE_VERSION = 'three-ui-atlas-v2';
+const ATLAS_CACHE_FILE = /^ui-atlas-[0-9a-f]{16}(?:-\d+\.webp|\.json)(?:\..+\.tmp)?$/;
 
 export interface UIAtlasPluginOptions {
 	/** Enables atlas generation and image-import replacement. Defaults to `true`. */
@@ -52,6 +59,13 @@ interface Placement extends UIAtlasSourceImage {
 	atlasFile: string;
 }
 
+/** `ui-atlas-<key>.json`: the completion marker and placements of one cached atlas. */
+interface AtlasManifest {
+	pages: { file: string; width: number; height: number }[];
+	/** `atlasFile` is the page's file name inside the cache folder. */
+	placements: Placement[];
+}
+
 interface Rect {
 	x: number;
 	y: number;
@@ -78,7 +92,7 @@ async function walk(directory: string): Promise<string[]> {
 	const files: string[] = [];
 	for ( const entry of await readdir( directory, { withFileTypes: true } ) ) {
 
-		const file = path.join( directory, entry.name );
+		const file = toPosixPath( path.join( directory, entry.name ) );
 		if ( entry.isDirectory() ) files.push( ...await walk( file ) );
 		else if ( /\.[cm]?[jt]sx?$/.test( entry.name ) ) files.push( file );
 
@@ -89,7 +103,7 @@ async function walk(directory: string): Promise<string[]> {
 
 function inside(file: string, roots: string[]): boolean {
 
-	return roots.some( root => file === root || file.startsWith( `${ root }${ path.sep }` ) );
+	return roots.some( root => file === root || file.startsWith( `${ root }/` ) );
 
 }
 
@@ -101,46 +115,78 @@ export interface UIAtlasAlias {
 
 /**
  * Resolves an image import the way the project resolves it: relative to the
- * importing file, as an absolute path, or through the project's aliases (vite's
- * `resolve.alias`), so `@images/logo.webp` packs like `../assets/logo.webp`.
- * Returns null for anything else (bare package imports).
+ * importing file, root-relative (`/src/…`, from `root` like Vite does), as an
+ * absolute path, or through the project's aliases (vite's `resolve.alias`), so
+ * `@images/logo.webp` packs like `../assets/logo.webp`. Returns a forward-slash
+ * path (Vite's id form on every platform), or null for anything else (bare
+ * package imports).
  */
-export function resolveImageRequest(request: string, importer: string, aliases: readonly UIAtlasAlias[]): string | null {
+export function resolveImageRequest(request: string, importer: string, aliases: readonly UIAtlasAlias[], root?: string): string | null {
 
 	const clean = request.split( '?' )[ 0 ]!;
-	if ( /^\.{1,2}\//.test( clean ) ) return path.resolve( path.dirname( importer ), clean );
-	if ( path.isAbsolute( clean ) ) return path.resolve( clean );
+	if ( /^\.{1,2}\//.test( clean ) ) return resolvePosix( path.dirname( importer ), clean );
+	if ( root !== undefined && clean.startsWith( '/' ) ) {
+
+		const posixRoot = resolvePosix( root );
+		if ( !clean.startsWith( `${ posixRoot }/` ) ) {
+
+			const fromRoot = resolvePosix( posixRoot, `.${ clean }` );
+			if ( existsSync( fromRoot ) ) return fromRoot;
+
+		}
+
+	}
+	if ( path.isAbsolute( clean ) ) return resolvePosix( clean );
 	for ( const { find, replacement } of aliases ) {
 
 		const replaced = typeof find === 'string'
 			? ( clean === find || clean.startsWith( `${ find }/` ) ? replacement + clean.slice( find.length ) : null )
 			: ( find.test( clean ) ? clean.replace( find, replacement ) : null );
-		if ( replaced !== null ) return path.isAbsolute( replaced ) ? path.resolve( replaced ) : null;
+		if ( replaced !== null ) return path.isAbsolute( replaced ) ? resolvePosix( replaced ) : null;
 
 	}
 	return null;
 
 }
 
-async function collectSources(roots: string[], cache: Map<string, CachedSourceInfo>, aliases: readonly UIAtlasAlias[]): Promise<UIAtlasSourceImage[]> {
+async function collectSources(
+	roots: string[],
+	cache: Map<string, CachedSourceInfo>,
+	aliases: readonly UIAtlasAlias[],
+	projectRoot: string,
+	warn: (message: string) => void,
+): Promise<UIAtlasSourceImage[]> {
 
 	const imageFiles = new Set<string>();
 	for ( const root of roots ) for ( const componentFile of await walk( root ) ) {
 
-		const source = await readFile( componentFile, 'utf8' );
+		const source = ( await readFile( componentFile, 'utf8' ) ).replace( LINE_COMMENT, '' );
 		for ( const match of source.matchAll( IMAGE_IMPORT ) ) {
 
-			const file = resolveImageRequest( match[ 1 ]!, componentFile, aliases );
+			const file = resolveImageRequest( match[ 1 ]!, componentFile, aliases, projectRoot );
 			if ( file ) imageFiles.add( file );
 
 		}
 
 	}
 
+	const sharp = await loadSharp();
 	const sources: UIAtlasSourceImage[] = [];
 	for ( const file of imageFiles ) {
 
-		const fileStat = await stat( file );
+		let fileStat;
+		try {
+
+			fileStat = await stat( file );
+
+		} catch ( error ) {
+
+			// Not packed; Vite reports the import itself if it is real.
+			if ( ( error as NodeJS.ErrnoException ).code !== 'ENOENT' ) throw error;
+			warn( `[three-ui-atlas] image not found, not packed: ${ file }` );
+			continue;
+
+		}
 		let info = cache.get( file );
 		if ( !info || info.size !== fileStat.size || info.mtimeMs !== fileStat.mtimeMs ) {
 
@@ -152,7 +198,7 @@ async function collectSources(roots: string[], cache: Map<string, CachedSourceIn
 				mtimeMs: fileStat.mtimeMs,
 				width: metadata.width,
 				height: metadata.height,
-				contentHash: createHash( 'sha256' ).update( bytes.toString( 'base64' ) ).digest( 'hex' ),
+				contentHash: createHash( 'sha256' ).update( asBytes( bytes ) ).digest( 'hex' ),
 			};
 			cache.set( file, info );
 
@@ -297,6 +343,9 @@ function uiAtlasPluginImpl(options: UIAtlasPluginOptions): Plugin {
 	const padding = options.padding ?? 2;
 	if ( maxSize < 1 || maxSize > 2048 ) throw new Error( 'UI atlas maxSize must be between 1 and 2048' );
 	let config: ResolvedConfig;
+	/** Include folders as real paths: walked for image imports. */
+	let scanRoots: string[] = [];
+	/** Include folders as real and as configured paths: matched against importers and watcher events. */
 	let roots: string[] = [];
 	let outputDirectory = '';
 	const placements = new Map<string, Placement>();
@@ -307,48 +356,107 @@ function uiAtlasPluginImpl(options: UIAtlasPluginOptions): Plugin {
 	let scheduledForce = false;
 	let currentSourceSignature = '';
 
-	const rebuild = async (force = false): Promise<boolean> => {
+	/** Cache key of one atlas build: source manifest plus the packing options. */
+	const atlasKey = (signature: string): string => createHash( 'sha256' )
+		.update( `${ ATLAS_CACHE_VERSION }\0${ maxSize }\0${ padding }\0` )
+		.update( signature )
+		.digest( 'hex' )
+		.slice( 0, 16 );
 
-		const sources = await collectSources( roots, sourceInfoCache, config.resolve.alias );
-		const nextSourceSignature = atlasSourceSignature( sources );
-		if ( !force && nextSourceSignature === currentSourceSignature ) return false;
-		placements.clear();
-		await rm( outputDirectory, { recursive: true, force: true } );
-		await mkdir( outputDirectory, { recursive: true } );
+	/** Reuses a complete atlas from an earlier run: the manifest (written last) and every page must be intact. */
+	const readCachedAtlas = async (manifestFile: string): Promise<Placement[] | null> => {
+
+		if ( !await fileExists( manifestFile ) ) return null;
+		try {
+
+			const manifest = JSON.parse( await readFile( manifestFile, 'utf8' ) ) as AtlasManifest;
+			if ( !Array.isArray( manifest.pages ) || !Array.isArray( manifest.placements ) ) return null;
+			const sharp = await loadSharp();
+			for ( const page of manifest.pages ) {
+
+				const metadata = await sharp( path.join( outputDirectory, page.file ) ).metadata();
+				if ( metadata.width !== page.width || metadata.height !== page.height ) return null;
+
+			}
+			return manifest.placements.map( item => ( { ...item, atlasFile: toPosixPath( path.join( outputDirectory, item.atlasFile ) ) } ) );
+
+		} catch {
+
+			return null;
+
+		}
+
+	};
+
+	const generateAtlas = async (sources: UIAtlasSourceImage[], key: string): Promise<Placement[]> => {
+
+		const sharp = await loadSharp();
 		const pages = packAtlasPages( sources, maxSize, padding );
+		const manifest: AtlasManifest = { pages: [], placements: [] };
 		for ( let pageIndex = 0; pageIndex < pages.length; pageIndex++ ) {
 
 			const page = pages[ pageIndex ]!;
 			const atlasWidth = Math.max( 1, page.usedWidth );
 			const atlasHeight = Math.max( 1, page.usedHeight );
-			const atlasFile = path.join( outputDirectory, `ui-atlas-${ pageIndex }.webp` );
-			const composites = await Promise.all( page.placements.map( async item => ( {
+			const atlasName = `ui-atlas-${ key }-${ pageIndex }.webp`;
+			const composites = await Promise.all( page.placements.map( async item => {
+
+				if ( padding <= 0 ) return { input: item.file, left: item.x, top: item.y };
 				// Duplicate the outer pixels into the packed padding. Linear filtering
 				// can then blend only with the same sprite, never a transparent gap or
-				// a neighbouring atlas entry.
-				input: padding > 0 ? await sharp( item.file ).extend( {
+				// a neighbouring atlas entry. Raw pixels skip a PNG encode/decode per image.
+				const { data, info } = await sharp( item.file ).extend( {
 					top: padding,
 					bottom: padding,
 					left: padding,
 					right: padding,
 					extendWith: 'copy',
-				} ).png().toBuffer() : item.file,
-				left: item.x - padding,
-				top: item.y - padding,
-			} ) ) );
-			await sharp( {
+				} ).raw().toBuffer( { resolveWithObject: true } );
+				return {
+					input: data,
+					raw: { width: info.width, height: info.height, channels: info.channels },
+					left: item.x - padding,
+					top: item.y - padding,
+				};
+
+			} ) );
+			await writeFileAtomic( path.join( outputDirectory, atlasName ), await sharp( {
 				create: { width: atlasWidth, height: atlasHeight, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
 			} ).composite( composites ).webp( {
 				quality: 90,
 				alphaQuality: 100,
 				effort: 4,
-			} ).toFile( atlasFile );
-
-			for ( const item of page.placements ) placements.set( item.file, { ...item, atlasWidth, atlasHeight, atlasFile } );
+			} ).toBuffer() );
+			manifest.pages.push( { file: atlasName, width: atlasWidth, height: atlasHeight } );
+			for ( const item of page.placements ) manifest.placements.push( { ...item, atlasWidth, atlasHeight, atlasFile: atlasName } );
 
 		}
+		// Written last: its presence means every page above is complete.
+		await writeFileAtomic( path.join( outputDirectory, `ui-atlas-${ key }.json` ), JSON.stringify( manifest ) );
+		return manifest.placements.map( item => ( { ...item, atlasFile: toPosixPath( path.join( outputDirectory, item.atlasFile ) ) } ) );
+
+	};
+
+	const rebuild = async (force = false): Promise<boolean> => {
+
+		const sources = await collectSources( scanRoots, sourceInfoCache, config.resolve.alias, config.root, message => config.logger.warn( message ) );
+		const nextSourceSignature = atlasSourceSignature( sources );
+		if ( !force && nextSourceSignature === currentSourceSignature ) return false;
+		await mkdir( outputDirectory, { recursive: true } );
+		const key = atlasKey( nextSourceSignature );
+		const manifestFile = path.join( outputDirectory, `ui-atlas-${ key }.json` );
+		const cached = await readCachedAtlas( manifestFile );
+		const next = cached ?? await generateAtlas( sources, key );
+		if ( cached ) await touch( [ manifestFile, ...new Set( cached.map( item => item.atlasFile ) ) ] );
+		// Content-addressed files are never overwritten with other content, so a
+		// parallel build or a running dev server keeps reading valid pages; only
+		// entries unused for a while are removed.
+		await pruneCache( outputDirectory, name => ATLAS_CACHE_FILE.test( name ), name => name.startsWith( `ui-atlas-${ key }` ) && !name.endsWith( '.tmp' ) );
+		placements.clear();
+		for ( const item of next ) placements.set( item.file, item );
+		const changed = nextSourceSignature !== currentSourceSignature;
 		currentSourceSignature = nextSourceSignature;
-		return true;
+		return changed;
 
 	};
 
@@ -387,9 +495,19 @@ function uiAtlasPluginImpl(options: UIAtlasPluginOptions): Plugin {
 		configResolved(resolved) {
 
 			config = resolved;
-			roots = options.include.map( root => path.resolve( config.root, root ) );
-			// A production build must never overwrite textures used by a running dev server.
-			outputDirectory = path.join( config.cacheDir, `three-ui-atlas-${ config.command }` );
+			// Module ids are real paths (symlinks resolved, e.g. macOS /var → /private/var),
+			// the configured root may not be: match both, or the atlas silently does nothing.
+			scanRoots = options.include.map( root => {
+
+				const resolved = resolvePosix( config.root, root );
+				try { return toPosixPath( realpathSync.native( resolved ) ); }
+				catch { return resolved; }
+
+			} );
+			roots = [ ...new Set( [ ...scanRoots, ...options.include.map( root => resolvePosix( config.root, root ) ) ] ) ];
+			// Pages are content-addressed and written atomically, so dev, builds and
+			// parallel builds share this folder without overwriting one another.
+			outputDirectory = path.join( config.cacheDir, 'three-ui-atlas' );
 
 		},
 		configureServer(server) {
@@ -397,7 +515,7 @@ function uiAtlasPluginImpl(options: UIAtlasPluginOptions): Plugin {
 			devServer = server;
 			const changed = (file: string): void => {
 
-				const resolved = path.resolve( file );
+				const resolved = resolvePosix( file );
 				if ( placements.has( resolved ) ) {
 
 					sourceInfoCache.delete( resolved );
@@ -421,10 +539,14 @@ function uiAtlasPluginImpl(options: UIAtlasPluginOptions): Plugin {
 		},
 		async resolveId(source, importer) {
 
-			if ( !importer || importer.startsWith( VIRTUAL_PREFIX ) || !inside( importer.split( '?' )[ 0 ]!, roots ) ) return null;
+			// `?url`, `?inline`, `?raw`…: the importer asked Vite for something else than a sprite.
+			if ( source.includes( '?' ) ) return null;
+			if ( !importer || importer.startsWith( VIRTUAL_PREFIX ) ) return null;
+			const importerFile = toPosixPath( importer.split( '?' )[ 0 ]! );
+			if ( !inside( importerFile, roots ) ) return null;
 			// Aliases are applied before this plugin runs, so an aliased import
 			// arrives here as an absolute path.
-			const file = resolveImageRequest( source, importer.split( '?' )[ 0 ]!, config.resolve.alias );
+			const file = resolveImageRequest( source, importerFile, config.resolve.alias, config.root );
 			if ( !file ) return null;
 			if ( !placements.has( file ) && /\.(?:webp|png|jpe?g)$/i.test( file ) ) {
 
@@ -448,7 +570,7 @@ function uiAtlasPluginImpl(options: UIAtlasPluginOptions): Plugin {
 			const placement = placements.get( file );
 			if ( !placement ) throw new Error( `UI atlas entry was not generated: ${ file }` );
 			const uv = atlasUV( placement );
-			return `import src from ${ JSON.stringify( `${ placement.atlasFile }?url` ) };\nexport default { src, width: ${ placement.width }, height: ${ placement.height }, uv: ${ JSON.stringify( uv ) } };`;
+			return `import src from ${ JSON.stringify( `${ toPosixPath( placement.atlasFile ) }?url` ) };\nexport default { src, width: ${ placement.width }, height: ${ placement.height }, uv: ${ JSON.stringify( uv ) } };`;
 
 		},
 	};

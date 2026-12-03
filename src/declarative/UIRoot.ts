@@ -8,14 +8,15 @@ import {
 	type Texture,
 } from 'three';
 import Block from '../components/Block.js';
-import Button from '../widgets/Button.js';
 import UpdateManager from '../components/core/UpdateManager.js';
+import type { BackgroundShader } from '../components/core/MeshUIComponent.js';
 import { resolveDimension } from '../style/dimension.js';
 import { pickBreakpoint } from '../style/breakpoint.js';
-import { getUIComponentFactory } from './registry.js';
+import { getUIComponentFactory, loadUIComponents } from './registry.js';
 import { GsapUIAnimationDriver } from './gsapDriver.js';
 import type {
 	MountedUI,
+	UIAnimation,
 	UIAnimationContext,
 	UIAnimationDriver,
 	UIAnimationPlaybackOptions,
@@ -63,6 +64,8 @@ interface InternalNode extends UIRuntimeNode {
 	imageRequest: number;
 	currentText?: string;
 	resolvedStyle: UIDeclarativeStyle;
+	/** A texture was applied once; later swaps keep the (possibly animated) opacity. */
+	textured: boolean;
 }
 
 const RENDER_ORDER_STRIDE = 1_000_000;
@@ -102,12 +105,50 @@ function componentLifecycle(block: Block): UIComponentLifecycle {
 
 }
 
+/** Press visuals: the `onUIPress`/`onUIRelease` hooks, else a Button-like `press()`/`release()` pair. */
+function setPressVisual(block: Block, pressed: boolean): void {
+
+	const target = block as unknown as UIComponentLifecycle & { press?: unknown; release?: unknown };
+	if ( target.onUIPress || target.onUIRelease ) {
+
+		if ( pressed ) target.onUIPress?.();
+		else target.onUIRelease?.();
+
+	} else if ( typeof target.press === 'function' && typeof target.release === 'function' ) {
+
+		( pressed ? target.press : target.release ).call( block );
+
+	}
+
+}
+
+/** Seconds an animation needs to finish, `Infinity` for an endless repeat. */
+function animationSeconds(animation: UIAnimation | undefined): number {
+
+	if ( !animation ) return 0;
+	const repeat = animation.repeat ?? 0;
+	if ( repeat < 0 ) return Number.POSITIVE_INFINITY;
+	return ( animation.delay ?? 0 ) + ( animation.duration ?? 0.3 ) * ( repeat + 1 );
+
+}
+
+/** Grace added to the press/release durations before a stuck interaction is abandoned. */
+const PRESS_SETTLE_GRACE = 0.5;
+
+function nowSeconds(): number {
+
+	return performance.now() / 1000;
+
+}
+
 interface PressInteraction {
 	node: InternalNode;
 	released: boolean;
 	inside: boolean;
 	completed: boolean;
 	releasing: boolean;
+	/** Time after which a released interaction no longer blocks input (driver never settled it). */
+	deadline: number;
 }
 
 function imageSize(texture: Texture): { w: number; h: number; aspect: number } | undefined {
@@ -264,10 +305,15 @@ export class UIRoot implements MountedUI {
 	private scene?: Scene;
 	private root?: InternalNode;
 	private viewport?: UIViewport;
-	private textureLoader: TextureLoader = new TextureLoader();
-	private animationDriver: UIAnimationDriver = new GsapUIAnimationDriver();
+	private textureLoader?: TextureLoader;
+	/** Caller-supplied driver, or the GSAP driver created on first use. */
+	private animationDriver?: UIAnimationDriver;
+	private ownsAnimationDriver = false;
 	private readonly nodes: InternalNode[] = [];
 	private readonly dynamicNodes: InternalNode[] = [];
+	private readonly shaderNodes: InternalNode[] = [];
+	/** Nodes with pointerEnter/pointerLeave; hover hit-tests are skipped without them. */
+	private hoverNodeCount = 0;
 	private readonly interactiveNodes: InternalNode[] = [];
 	private readonly interactiveNodeSet = new Set<InternalNode>();
 	private readonly focusableNodes: InternalNode[] = [];
@@ -290,13 +336,45 @@ export class UIRoot implements MountedUI {
 
 	constructor(readonly descriptor: UINode) {}
 
+	private get driver(): UIAnimationDriver {
+
+		if ( !this.animationDriver ) {
+
+			this.animationDriver = new GsapUIAnimationDriver();
+			this.ownsAnimationDriver = true;
+
+		}
+		return this.animationDriver;
+
+	}
+
+	/** True when some node reacts to pointerEnter/pointerLeave, so hover needs hit-testing. */
+	get hasHoverHandlers(): boolean { return this.hoverNodeCount > 0; }
+
+	/** True while a pointer press that started on a UI node is held. */
+	get isPressing(): boolean { return this.pressed !== undefined; }
+
 	async mount(scene: Scene, options: UIMountOptions): Promise<this> {
 
 		if ( this.root ) throw new Error( 'Declarative UI is already mounted' );
 		const lifecycle = ++this.lifecycle;
 		this.scene = scene;
 		this.textureLoader = options.textureLoader ?? this.textureLoader;
-		this.animationDriver = options.animationDriver ?? this.animationDriver;
+		if ( options.animationDriver && options.animationDriver !== this.animationDriver ) {
+
+			if ( this.ownsAnimationDriver ) this.animationDriver?.dispose?.();
+			this.animationDriver = options.animationDriver;
+			this.ownsAnimationDriver = false;
+
+		}
+		// Lazily bundled built-ins (e.g. Particles) used by this layout; synchronous when none.
+		const pendingTypes = loadUIComponents( this.descriptor );
+		if ( pendingTypes ) {
+
+			await pendingTypes;
+			if ( lifecycle !== this.lifecycle ) return this;
+
+		}
 		const loads: Promise<void>[] = [];
 		this.root = this.build( this.descriptor, null, loads, lifecycle );
 		this.interactiveNodes.sort( compareStack );
@@ -346,11 +424,18 @@ export class UIRoot implements MountedUI {
 			variantTextures: new Map(),
 			imageRequest: 0,
 			resolvedStyle: descriptor.style ?? {},
+			textured: false,
 			...( descriptor.text !== undefined ? { currentText: descriptor.text } : {} ),
 		};
-		if ( descriptor.shader ) block.set( { backgroundShader: backgroundShaderStack( descriptor.shader, () => node.size ) } );
+		if ( descriptor.shader ) {
+
+			block.set( { backgroundShader: backgroundShaderStack( descriptor.shader, () => node.size ) } );
+			this.shaderNodes.push( node );
+
+		}
 		this.nodes.push( node );
 		if ( componentLifecycle( block ).onUIFrame ) this.dynamicNodes.push( node );
+		if ( descriptor.events?.pointerEnter || descriptor.events?.pointerLeave ) this.hoverNodeCount++;
 		if ( hasPointerEvents( descriptor ) || ( descriptor.id && this.pressHandlers.has( descriptor.id ) ) ) this.ensureInteractive( node );
 		if ( descriptor.focusable ) this.focusableNodes.push( node );
 		if ( descriptor.id ) {
@@ -398,12 +483,16 @@ export class UIRoot implements MountedUI {
 		const dimensions = resolved.width && resolved.height ?
 			{ w: resolved.width, h: resolved.height, aspect: resolved.width / resolved.height } : imageSize( texture );
 		node.imageAspect = dimensions?.aspect;
+		const style = node.resolvedStyle;
 		node.block.set( {
 			backgroundTexture: texture,
 			backgroundUV: uv,
-			backgroundOpacity: node.descriptor.style?.opacity ?? 1,
-			backgroundSize: node.descriptor.style?.imageFit ?? 'stretch',
+			// Only the first texture sets opacity: a later swap (setImage/setVariant)
+			// must not snap an in-flight fade back to the style value.
+			...( node.textured ? {} : { backgroundOpacity: style.opacity ?? 1 } ),
+			backgroundSize: style.imageFit ?? 'stretch',
 		} );
+		node.textured = true;
 
 	}
 
@@ -418,16 +507,23 @@ export class UIRoot implements MountedUI {
 
 		const cached = this.textureCache.get( url );
 		if ( cached ) return cached;
+		this.textureLoader ??= new TextureLoader();
 		const loading = new Promise<Texture>( ( resolveTexture, reject ) => {
 
-			this.textureLoader.load( url, texture => {
+			this.textureLoader!.load( url, texture => {
 
 				texture.minFilter = LinearFilter;
 				if ( lifecycle === this.lifecycle ) this.ownedTextures.add( texture );
 				else texture.dispose();
 				resolveTexture( texture );
 
-			}, undefined, reject );
+			}, undefined, error => {
+
+				// A failed URL must be retryable, not a permanently cached rejection.
+				if ( this.textureCache.get( url ) === loading ) this.textureCache.delete( url );
+				reject( error );
+
+			} );
 
 		} );
 		this.textureCache.set( url, loading );
@@ -441,21 +537,55 @@ export class UIRoot implements MountedUI {
 		if ( viewport.w <= 0 || viewport.h <= 0 || viewport.s <= 0 ) throw new RangeError( 'Viewport values must be positive' );
 		if ( this.viewport?.w === viewport.w && this.viewport.h === viewport.h && this.viewport.s === viewport.s ) return;
 		this.viewport = viewport;
-		for ( const node of this.nodes ) this.animationDriver.stop( node.block );
-		// Stopping GSAP also prevents its onComplete callback. Finalize pending
-		// hide/deactivate transitions before rebuilding layout, otherwise an
-		// input-disabled subtree can remain visibly frozen over the next screen.
-		for ( const finish of [ ...this.exitFinalizers.values() ] ) finish();
-		this.layoutNode( this.root, { w: viewport.w, h: viewport.h, s: viewport.s } );
-		UpdateManager.update();
-		for ( const node of this.nodes ) {
+		// Pending hide/deactivate transitions target the old layout: finish them
+		// now, otherwise an input-disabled subtree can stay frozen on screen.
+		for ( const [ node, finish ] of [ ...this.exitFinalizers ] ) {
 
-			node.baseX = node.block.position.x;
-			node.baseY = node.block.position.y;
-			componentLifecycle( node.block ).onUIResize?.( node.size, viewport );
+			this.driver.stop( node.block );
+			finish();
+
+		}
+		this.relayout( true );
+
+	}
+
+	/**
+	 * Re-runs layout without stopping animations: each node's animation offset
+	 * from its layout base is carried over to the new base, and running tweens
+	 * (idle loops, timelines, user onComplete callbacks) keep playing.
+	 */
+	private relayout(resized: boolean): void {
+
+		const viewport = this.viewport!;
+		const nodes = this.nodes;
+		const offsets = new Float64Array( nodes.length * 2 );
+		for ( let i = 0; i < nodes.length; i++ ) {
+
+			const node = nodes[ i ]!;
+			const position = node.block.position;
+			offsets[ i * 2 ] = position.x - node.baseX;
+			offsets[ i * 2 + 1 ] = position.y - node.baseY;
+			// Lay out from the bare base, so nodes the layout does not move keep it.
+			position.x = node.baseX;
+			position.y = node.baseY;
+
+		}
+		this.layoutNode( this.root!, { w: viewport.w, h: viewport.h, s: viewport.s } );
+		UpdateManager.update();
+		for ( let i = 0; i < nodes.length; i++ ) {
+
+			const node = nodes[ i ]!;
+			const position = node.block.position;
+			node.baseX = position.x;
+			node.baseY = position.y;
+			position.x += offsets[ i * 2 ]!;
+			position.y += offsets[ i * 2 + 1 ]!;
+			this.animationDriver?.rebase?.( this.animationContext( node ) );
+			if ( resized ) componentLifecycle( node.block ).onUIResize?.( node.size, viewport );
+			// Layout re-applies style opacity; restore the entered state on top.
 			if ( this.enteredNodes.has( node ) && node.descriptor.animation?.enter ) {
 
-				this.animationDriver.apply( this.animationContext( node ), node.descriptor.animation.enter.to );
+				this.driver.apply( this.animationContext( node ), node.descriptor.animation.enter.to );
 
 			}
 
@@ -507,34 +637,51 @@ export class UIRoot implements MountedUI {
 
 	updateShaders(timeSeconds: number): void {
 
-		for ( const node of this.nodes ) {
+		for ( const node of this.shaderNodes ) {
 
-			if ( node.descriptor.shader && this.isVisible( node ) ) node.block.updateBackgroundShaderTime( timeSeconds );
+			if ( this.isVisible( node ) ) node.block.updateBackgroundShaderTime( timeSeconds );
 
 		}
 
 	}
 
-	private requireNodeShader(node: InternalNode, name: string): import('../components/core/MeshUIComponent.js').BackgroundShader {
+	/** Index of the named shader in the node's stack; throws when absent. */
+	private nodeShaderIndex(node: InternalNode, name: string): { shader: BackgroundShader; index: number } {
 
 		const configured = node.block.getBackgroundShader();
 		const shaders = configured ? ( Array.isArray( configured ) ? configured : [ configured ] ) : [];
-		const shader = shaders.find( candidate => candidate.playback.name === name );
-		if ( !shader ) throw new Error( `Unknown shader "${ name }" for UI node "${ node.descriptor.id ?? node.descriptor.type }"` );
-		return shader;
+		const index = shaders.findIndex( candidate => candidate.playback.name === name );
+		if ( index < 0 ) throw new Error( `Unknown shader "${ name }" for UI node "${ node.descriptor.id ?? node.descriptor.type }"` );
+		return { shader: shaders[ index ]!, index };
 
 	}
 
-	private requireShader(id: string, name: string): import('../components/core/MeshUIComponent.js').BackgroundShader {
+	private requireShader(id: string, name: string): BackgroundShader {
 
-		return this.requireNodeShader( this.requireNode( id ), name );
+		return this.nodeShaderIndex( this.requireNode( id ), name ).shader;
 
 	}
 
 	playShader(id: string, name: string): void {
 
-		const playback = this.requireShader( id, name ).playback;
+		this.playNodeShader( this.requireNode( id ), name );
+
+	}
+
+	private playNodeShader(node: InternalNode, name: string): void {
+
+		const playback = this.nodeShaderIndex( node, name ).shader.playback;
 		playback.active = true;
+		playback.paused = false;
+		playback.startedAt = undefined;
+		playback.elapsed = 0;
+
+	}
+
+	private stopNodeShader(node: InternalNode, name: string): void {
+
+		const playback = this.nodeShaderIndex( node, name ).shader.playback;
+		playback.active = false;
 		playback.paused = false;
 		playback.startedAt = undefined;
 		playback.elapsed = 0;
@@ -559,11 +706,7 @@ export class UIRoot implements MountedUI {
 
 	stopShader(id: string, name: string): void {
 
-		const playback = this.requireShader( id, name ).playback;
-		playback.active = false;
-		playback.paused = false;
-		playback.startedAt = undefined;
-		playback.elapsed = 0;
+		this.stopNodeShader( this.requireNode( id ), name );
 
 	}
 
@@ -575,11 +718,7 @@ export class UIRoot implements MountedUI {
 
 	private setNodeShaderProgress(node: InternalNode, name: string, value: number): void {
 
-		const configured = node.block.getBackgroundShader();
-		const shaders = configured ? ( Array.isArray( configured ) ? configured : [ configured ] ) : [];
-		const index = shaders.findIndex( candidate => candidate.playback.name === name );
-		const shader = shaders[ index ];
-		if ( !shader ) throw new Error( `Unknown shader "${ name }" for UI node "${ node.descriptor.id ?? node.descriptor.type }"` );
+		const { shader, index } = this.nodeShaderIndex( node, name );
 		if ( shader.type !== 'progress' ) throw new TypeError( `UI shader "${ name }" is not a progress shader` );
 		shader.value = Math.min( 1, Math.max( 0, value ) );
 		const uniforms = node.block.backgroundEffectUniforms[ index ];
@@ -618,7 +757,11 @@ export class UIRoot implements MountedUI {
 		if ( w === undefined ) w = constrain( natural ? natural.w * basis.s : ( node === this.root ? basis.w : 1 ), minWidth, maxWidth );
 		if ( h === undefined ) h = constrain( natural ? natural.h * basis.s : ( node === this.root ? basis.h : 1 ), minHeight, maxHeight );
 		node.size = { w, h };
-		node.block.set( { width: w, height: h, ...blockOptions( style, basis ) } );
+		// Flex gap: a percentage is of this node's own main axis (as CSS's of its content box). Grid
+		// lays its cells out itself, from the same style.gap (below).
+		const row = ( style.flexDirection ?? 'column' ).startsWith( 'row' );
+		const gap = style.display === 'grid' ? undefined : resolve( style.gap, row ? w : h, basis.s );
+		node.block.set( { width: w, height: h, ...blockOptions( style, basis ), ...( gap !== undefined ? { gap } : {} ) } );
 		if ( style.position === 'absolute' || node === this.root ) {
 
 			let x = resolve( style.x, basis.w, basis.s ) ?? 0;
@@ -689,7 +832,7 @@ export class UIRoot implements MountedUI {
 		for ( const node of this.nodes ) {
 
 			const animation = node.descriptor.animation?.[ phase ];
-			if ( animation ) this.animationDriver.play( this.animationContext( node ), animation );
+			if ( animation ) this.driver.play( this.animationContext( node ), animation );
 
 		}
 
@@ -708,33 +851,36 @@ export class UIRoot implements MountedUI {
 		if ( !animation ) return false;
 		if ( phase === 'enter' ) this.enteredNodes.add( node );
 		if ( phase === 'exit' ) this.enteredNodes.delete( node );
-		this.animationDriver.play( this.animationContext( node ), animation, options );
+		this.driver.play( this.animationContext( node ), animation, options );
 		return true;
 
 	}
 
-	show(id: string): void {
+	show(id: string): void { this.showNode( this.requireNode( id ) ); }
 
-		const node = this.requireNode( id );
+	hide(id: string): void { this.hideNode( this.requireNode( id ) ); }
+
+	private showNode(node: InternalNode): void {
+
 		this.cancelExit( node );
 		node.block.visible = true;
-		if ( !this.animate( id, 'enter' ) ) this.enteredNodes.add( node );
+		if ( !this.animateNode( node, 'enter' ) ) this.enteredNodes.add( node );
 
 	}
 
-	hide(id: string): void {
+	private hideNode(node: InternalNode): void {
 
-		const node = this.requireNode( id );
 		this.enteredNodes.delete( node );
 		const finish = this.trackExit( node, () => { node.block.visible = false; } );
-		if ( !this.animateNode( node, 'exit', { onComplete: finish } ) ) finish();
+		// An interrupted exit (another animation, resize) still hides the node.
+		if ( !this.animateNode( node, 'exit', { onComplete: finish, onInterrupt: finish } ) ) finish();
 
 	}
 
 	private cancelExit(node: InternalNode): void {
 
 		if ( !this.exitFinalizers.delete( node ) ) return;
-		this.animationDriver.stop( node.block );
+		this.driver.stop( node.block );
 
 	}
 
@@ -765,7 +911,8 @@ export class UIRoot implements MountedUI {
 	activate(id: string): void {
 
 		const node = this.requireNode( id );
-		if ( node.block.visible && !this.disabledNodes.has( node ) ) return;
+		// Mid-exit nodes are still visible; activating must cancel that exit.
+		if ( node.block.visible && !this.disabledNodes.has( node ) && !this.exitFinalizers.has( node ) ) return;
 		this.cancelExit( node );
 		this.disabledNodes.delete( node );
 		node.block.visible = true;
@@ -788,14 +935,18 @@ export class UIRoot implements MountedUI {
 
 		}
 		this.disabledNodes.add( node );
-		this.visit( node, current => this.animationDriver.stop( current.block ) );
+		// A press held inside the disabled subtree is abandoned (no press event).
+		if ( this.pressed && this.isInside( this.pressed, node ) ) this.abandonPress();
+		if ( this.pressInteraction && this.isInside( this.pressInteraction.node, node ) ) this.pressInteraction = undefined;
+		if ( this.hovered && this.isInside( this.hovered, node ) ) this.hovered = undefined;
+		this.visit( node, current => this.driver.stop( current.block ) );
 		const finish = this.trackExit( node, () => {
 
-			this.visit( node, current => this.animationDriver.stop( current.block ) );
+			this.visit( node, current => this.driver.stop( current.block ) );
 			node.block.visible = false;
 
 		} );
-		if ( !this.animateNode( node, 'exit', { onComplete: finish } ) ) finish();
+		if ( !this.animateNode( node, 'exit', { onComplete: finish, onInterrupt: finish } ) ) finish();
 
 	}
 
@@ -806,11 +957,22 @@ export class UIRoot implements MountedUI {
 	}
 
 	/** Sets an element's local position and makes it the base for later named animations. */
+	/** Where a node sits before any animation offsets it (what setRuntimePosition sets). */
+	getRuntimePosition(id: string): { x: number; y: number } {
+
+		const node = this.requireNode( id );
+		return { x: node.baseX, y: node.baseY };
+
+	}
+
 	setRuntimePosition(id: string, x: number, y: number): void {
 
 		const node = this.requireNode( id );
-		node.block.position.x = x;
-		node.block.position.y = y;
+		// Moves the node's base and keeps whatever an animation has it offset by: an x/y tween, or the
+		// shift that scales and turns it about its transformOrigin (lost here, a word shrinking while it
+		// flies would shrink toward its block's own centre, then drift as each tick undid the last).
+		node.block.position.x = x + node.block.position.x - node.baseX;
+		node.block.position.y = y + node.block.position.y - node.baseY;
 		node.baseX = x;
 		node.baseY = y;
 
@@ -842,8 +1004,7 @@ export class UIRoot implements MountedUI {
 		if ( !this.root || !this.viewport ) throw new Error( 'Mount the declarative UI before calling setStyle' );
 		const node = this.requireNode( id );
 		( node.descriptor as { style?: UINode['style'] } ).style = { ...node.descriptor.style, ...patch };
-		this.layoutNode( this.root, { w: this.viewport.w, h: this.viewport.h, s: this.viewport.s } );
-		UpdateManager.update();
+		this.relayout( false );
 
 	}
 
@@ -851,10 +1012,18 @@ export class UIRoot implements MountedUI {
 
 		const request = ++node.imageRequest;
 		const lifecycle = this.lifecycle;
-		void this.resolveImage( image, lifecycle ).then( resolved => {
+		this.resolveImage( image, lifecycle ).then( resolved => {
 
 			if ( lifecycle !== this.lifecycle || request !== node.imageRequest ) return;
 			this.applyTexture( node, resolved );
+
+		}, error => {
+
+			if ( lifecycle === this.lifecycle && request === node.imageRequest ) {
+
+				console.warn( `[three-ui] setImage failed for UI node "${ node.descriptor.id ?? node.descriptor.type }"`, error );
+
+			}
 
 		} );
 
@@ -897,41 +1066,15 @@ export class UIRoot implements MountedUI {
 			setImage: image => { this.setNodeImage( node, image ); },
 			setVariant: variant => { this.setNodeVariant( node, variant ); },
 			setText: text => { this.setNodeText( node, text ); },
-			show: () => {
-
-				node.block.visible = true;
-				if ( !this.animateNode( node, 'enter' ) ) this.enteredNodes.add( node );
-
-			},
-			hide: () => {
-
-				this.enteredNodes.delete( node );
-				if ( !this.animateNode( node, 'exit', { onComplete: () => { node.block.visible = false; } } ) ) node.block.visible = false;
-
-			},
+			show: () => { this.showNode( node ); },
+			hide: () => { this.hideNode( node ); },
 			animate: (name, options) => {
 
 				if ( !this.animateNode( node, name, options ) ) throw new Error( `Unknown animation "${ name }" for UI node "${ node.descriptor.id ?? node.descriptor.type }"` );
 
 			},
-			playShader: name => {
-
-				const playback = this.requireNodeShader( node, name ).playback;
-				playback.active = true;
-				playback.paused = false;
-				playback.startedAt = undefined;
-				playback.elapsed = 0;
-
-			},
-			stopShader: name => {
-
-				const playback = this.requireNodeShader( node, name ).playback;
-				playback.active = false;
-				playback.paused = false;
-				playback.startedAt = undefined;
-				playback.elapsed = 0;
-
-			},
+			playShader: name => { this.playNodeShader( node, name ); },
+			stopShader: name => { this.stopNodeShader( node, name ); },
 			setShaderProgress: (name, value) => { this.setNodeShaderProgress( node, name, value ); },
 		};
 		this.elements.set( node, element );
@@ -1084,7 +1227,8 @@ export class UIRoot implements MountedUI {
 		if ( this.interactiveNodeSet.has( node ) ) return;
 		this.interactiveNodeSet.add( node );
 		this.interactiveNodes.push( node );
-		this.interactiveNodes.sort( ( a, b ) => a.order - b.order );
+		// Hit-test priority must follow zIndex, also for onPress() after mount.
+		this.interactiveNodes.sort( compareStack );
 
 	}
 
@@ -1183,6 +1327,8 @@ export class UIRoot implements MountedUI {
 
 	pointerMove(x: number, y: number): boolean {
 
+		// Hover hit-testing walks the whole tree; skip it when nobody listens.
+		if ( this.hoverNodeCount === 0 ) return false;
 		const next = this.hitInteractive( x, y );
 		if ( next === this.hovered ) return next !== undefined;
 		const previous = this.hovered;
@@ -1195,25 +1341,41 @@ export class UIRoot implements MountedUI {
 
 	pointerDown(x: number, y: number): boolean {
 
-		// Keep a completed tap atomic: another tap must not kill its release tween.
-		if ( this.pressInteraction?.released ) return true;
+		const pending = this.pressInteraction;
+		if ( pending?.released ) {
+
+			// Keep a completed tap atomic: another tap on the UI must not kill its
+			// release tween. Taps that miss the UI still reach the game.
+			if ( nowSeconds() < pending.deadline ) return this.hitInteractive( x, y ) !== undefined;
+			// The driver never settled it (custom driver without onInterrupt):
+			// unblock input without firing a late, surprising press.
+			pending.inside = false;
+			this.completePressInteraction( pending );
+
+		}
+		// A press whose pointerup never arrived (lost outside the canvas).
+		if ( this.pressed ) this.pointerCancel();
 		const node = this.hitInteractive( x, y );
 		if ( !node ) return false;
 		this.pressed = node;
 		if ( node.descriptor.focusable ) this.setFocused( node );
-		if ( node.block instanceof Button ) node.block.press();
+		setPressVisual( node.block, true );
 		node.descriptor.events?.pressStart?.( this.interactionEvent( node ) );
 		const animation = node.descriptor.animation?.press;
 		if ( animation ) {
 
-			const interaction: PressInteraction = { node, released: false, inside: false, completed: false, releasing: false };
+			const interaction: PressInteraction = { node, released: false, inside: false, completed: false, releasing: false, deadline: Number.POSITIVE_INFINITY };
 			this.pressInteraction = interaction;
-			this.animationDriver.play( this.animationContext( node ), animation, { onComplete: () => {
+			// Interrupted feedback (another animation on this node, resize) counts
+			// as finished, so the press event and input are never lost.
+			const settle = (): void => {
 
 				interaction.completed = true;
 				if ( interaction.released ) this.finishPressInteraction( interaction );
 
-			} } );
+			};
+			if ( animationSeconds( animation ) === Number.POSITIVE_INFINITY ) interaction.completed = true;
+			this.driver.play( this.animationContext( node ), animation, { onComplete: settle, onInterrupt: settle } );
 
 		} else this.pressInteraction = undefined;
 		return true;
@@ -1224,14 +1386,11 @@ export class UIRoot implements MountedUI {
 
 		if ( this.pressInteraction !== interaction ) return;
 		const release = interaction.node.descriptor.animation?.release;
-		if ( release && !interaction.releasing ) {
+		if ( release && !interaction.releasing && this.isVisible( interaction.node ) ) {
 
 			interaction.releasing = true;
-			this.animationDriver.play( this.animationContext( interaction.node ), release, { onComplete: () => {
-
-				this.completePressInteraction( interaction );
-
-			} } );
+			const done = (): void => { this.completePressInteraction( interaction ); };
+			this.driver.play( this.animationContext( interaction.node ), release, { onComplete: done, onInterrupt: done } );
 			return;
 
 		}
@@ -1244,8 +1403,8 @@ export class UIRoot implements MountedUI {
 		if ( this.pressInteraction !== interaction ) return;
 		this.pressInteraction = undefined;
 		const press = interaction.node.descriptor.animation?.press;
-		if ( press?.from ) this.animationDriver.apply( this.animationContext( interaction.node ), press.from );
-		if ( interaction.inside ) this.dispatchPress( interaction.node );
+		if ( press?.from ) this.driver.apply( this.animationContext( interaction.node ), press.from );
+		if ( interaction.inside && this.isVisible( interaction.node ) ) this.dispatchPress( interaction.node );
 
 	}
 
@@ -1253,32 +1412,68 @@ export class UIRoot implements MountedUI {
 
 		const node = this.pressed;
 		if ( !node ) return false;
+		this.releasePress( node, this.hitInteractive( x, y ) === node );
+		return true;
+
+	}
+
+	/**
+	 * Ends the current press without a press event (pointercancel, input
+	 * disabled, a lost pointerup). Release feedback still plays.
+	 */
+	pointerCancel(): boolean {
+
+		const node = this.pressed;
+		if ( !node ) return false;
+		this.releasePress( node, false );
+		return true;
+
+	}
+
+	private releasePress(node: InternalNode, inside: boolean): void {
+
 		this.pressed = undefined;
 		this.hovered = undefined;
-		if ( node.block instanceof Button ) node.block.release();
+		setPressVisual( node.block, false );
 		node.descriptor.events?.pressEnd?.( this.interactionEvent( node ) );
-		const inside = this.hitInteractive( x, y ) === node;
 		const interaction = this.pressInteraction;
 		if ( interaction?.node === node ) {
 
 			interaction.released = true;
 			interaction.inside = inside;
+			const animation = node.descriptor.animation;
+			interaction.deadline = nowSeconds() + PRESS_SETTLE_GRACE +
+				( interaction.completed ? 0 : animationSeconds( animation?.press ) ) + animationSeconds( animation?.release );
 			if ( interaction.completed ) this.finishPressInteraction( interaction );
 
 		} else if ( inside ) this.dispatchPress( node );
-		return true;
+
+	}
+
+	/** Drops the held press silently: its node is being disabled. */
+	private abandonPress(): void {
+
+		const node = this.pressed;
+		this.pressed = undefined;
+		if ( node ) setPressVisual( node.block, false );
+		if ( this.pressInteraction?.node === node ) this.pressInteraction = undefined;
 
 	}
 
 	destroy(): void {
 
 		++this.lifecycle;
+		// Drop pending state first: stopping tweens fires their interrupt callbacks.
+		this.pressed = undefined;
+		this.pressInteraction = undefined;
+		this.exitFinalizers.clear();
 		for ( const node of this.nodes ) {
 
-			this.animationDriver.stop( node.block );
+			this.animationDriver?.stop( node.block );
 			componentLifecycle( node.block ).onUIDispose?.();
 
 		}
+		if ( this.ownsAnimationDriver ) this.animationDriver?.dispose?.();
 		if ( this.root ) {
 
 			this.scene?.remove( this.root.block );
@@ -1294,6 +1489,8 @@ export class UIRoot implements MountedUI {
 		this.focusableNodes.length = 0;
 		this.nodes.length = 0;
 		this.dynamicNodes.length = 0;
+		this.shaderNodes.length = 0;
+		this.hoverNodeCount = 0;
 		this.byId.clear();
 		this.enteredNodes.clear();
 		this.disabledNodes.clear();

@@ -1,4 +1,4 @@
-import { Object3D, type Mesh } from 'three';
+import { Object3D, type Mesh, type Texture } from 'three';
 
 import InlineComponent, { type InlineComponentInstance } from '../../components/core/InlineComponent.js';
 import MeshUIComponent, { type MeshUIComponentInstance, type MeshUIOptions } from '../../components/core/MeshUIComponent.js';
@@ -6,12 +6,14 @@ import FontLibrary from '../../components/core/FontLibrary.js';
 import TextManager, { type TextManagerInstance } from '../../components/core/TextManager.js';
 import MaterialManager, { type MaterialManagerInstance } from '../../components/core/MaterialManager.js';
 
-import deepDelete from '../../utils/deepDelete.js';
 import { mix } from '../../utils/mix.js';
 import * as Whitespace from '../../utils/inline-layout/Whitespace';
 import type { Constructor } from '../../utils/mix';
 import type { Glyph } from '../../utils/inline-layout/types';
 import type { FontJSON } from '../../components/core/font-types';
+
+const WHITESPACE = /\s/;
+const NEWLINE = String.fromCharCode( 10 );
 
 /** See Block.ts for why this is a direct cast instead of relying on `mix()`'s
  *  own generic overload inference. */
@@ -80,9 +82,17 @@ export default class Text extends TextBase {
 	 */
 	updateLayout(): void {
 
-		deepDelete( this );
+		const texture = this.getFontTexture() as Texture & { isDefault?: boolean };
 
-		if ( this.inlines ) {
+		// No mesh until the atlas is there: sampling the blank default texture
+		// draws every glyph as a solid box. _updateFontTexture relays it out.
+		if ( !this.inlines || texture.isDefault ) {
+
+			this._removeTextContent();
+
+		} else if ( !this.textContent || this._glyphsMoved( this.inlines ) ) {
+
+			this._removeTextContent();
 
 			// happening in TextManager
 			this.textContent = this.createText();
@@ -94,6 +104,53 @@ export default class Text extends TextBase {
 		}
 
 		this.position.z = this.getOffset();
+
+	}
+
+	/** Glyph layout the current mesh was built from: its inlines, and their offsets and sizes. */
+	private _builtInlines?: Glyph[];
+	private _builtLayout?: Float64Array;
+
+	/** Whether the glyphs differ from the ones the mesh was built from (and remember these). */
+	private _glyphsMoved(inlines: Glyph[]): boolean {
+
+		const length = inlines.length * 4;
+		let layout = this._builtLayout;
+		let moved = this._builtInlines !== inlines;
+		if ( !layout || layout.length !== length ) {
+
+			layout = this._builtLayout = new Float64Array( length );
+			moved = true;
+
+		}
+		for ( let i = 0, j = 0; i < inlines.length; i++, j += 4 ) {
+
+			const inline = inlines[ i ]!;
+			if ( layout[ j ] !== inline.offsetX || layout[ j + 1 ] !== inline.offsetY || layout[ j + 2 ] !== inline.width || layout[ j + 3 ] !== inline.height ) {
+
+				moved = true;
+				layout[ j ] = inline.offsetX;
+				layout[ j + 1 ] = inline.offsetY;
+				layout[ j + 2 ] = inline.width;
+				layout[ j + 3 ] = inline.height;
+
+			}
+
+		}
+		this._builtInlines = inlines;
+		return moved;
+
+	}
+
+	/** Drop the glyph mesh and its geometry — not its material: that's this component's own font material, reused. */
+	private _removeTextContent(): void {
+
+		const mesh = this.textContent;
+		if ( !mesh ) return;
+		this.remove( mesh );
+		mesh.geometry.dispose();
+		this.textContent = undefined;
+		this._builtInlines = undefined;
 
 	}
 
@@ -162,12 +219,12 @@ export default class Text extends TextBase {
 
 			if ( whiteSpace !== Whitespace.NOWRAP ) {
 
-				if ( breakChars.includes( glyph ) || glyph.match( /\s/g ) ) lineBreak = 'possible';
+				if ( breakChars.includes( glyph ) || WHITESPACE.test( glyph ) ) lineBreak = 'possible';
 
 			}
 
 
-			if ( glyph.match( new RegExp( String.fromCharCode( 10 ), 'g' ) ) ) {
+			if ( glyph === NEWLINE ) {
 
 				lineBreak = Whitespace.newlineBreakability( whiteSpace );
 

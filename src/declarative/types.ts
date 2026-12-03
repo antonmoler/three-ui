@@ -169,6 +169,12 @@ export interface UIAnimation {
 export interface UIAnimationPlaybackOptions {
 	/** Called synchronously by GSAP after the final repeat completes. */
 	onComplete?: () => void;
+	/**
+	 * Called when the animation is stopped or replaced (another animation on the
+	 * same node, `stop()`, deactivation) before it completed. For a started
+	 * animation exactly one of `onComplete` / `onInterrupt` runs.
+	 */
+	onInterrupt?: () => void;
 }
 
 /** Named animations available to `ui.animate(id, name)`. Custom names are allowed. */
@@ -597,6 +603,10 @@ export interface UIComponentLifecycle {
 	onUIStop?(clear?: boolean): void;
 	/** Releases component-owned resources before the declarative tree is destroyed. */
 	onUIDispose?(): void;
+	/** Pointer-down hit this component: show its pressed visual. */
+	onUIPress?(): void;
+	/** The press on this component ended (released, cancelled or disabled). */
+	onUIRelease?(): void;
 }
 
 /** Resolved node data passed to an animation driver. */
@@ -619,8 +629,19 @@ export interface UIAnimationDriver {
 	play(context: UIAnimationContext, animation: UIAnimation, options?: UIAnimationPlaybackOptions): unknown;
 	/** Applies animation values immediately without a tween. */
 	apply(context: UIAnimationContext, state: UIAnimationState): void;
-	/** Stops active animations for a block. */
+	/**
+	 * Stops active animations for a block. Drivers should report each stopped,
+	 * unfinished animation through its `onInterrupt` option; UIRoot also has a
+	 * fallback for drivers that do not.
+	 */
 	stop(block: Block): void;
+	/**
+	 * Optional: the node's layout base or size changed (responsive resize).
+	 * Running animations must keep playing relative to the new base.
+	 */
+	rebase?(context: UIAnimationContext): void;
+	/** Optional: releases all per-block driver state (UI destroyed). */
+	dispose?(): void;
 }
 
 /** Low-level options for mounting a `UIRoot` into an existing scene. */

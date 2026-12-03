@@ -6,7 +6,9 @@ const peerDependencies = [ '@playcanvas/font-tools', '@playcanvas/msdfgen-wasm',
 export default defineConfig( {
 	build: {
 		outDir: 'dist',
-		emptyOutDir: true,
+		// Not in watch mode: watch:lib runs tsc --watch into the same folder, and
+		// emptying it on (re)build would delete the declarations tsc already wrote.
+		emptyOutDir: !process.argv.includes( '--watch' ),
 		target: 'es2020',
 		minify: false,
 		lib: {

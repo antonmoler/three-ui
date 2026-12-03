@@ -94,10 +94,14 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 
 		}
 
-		/** Return the sum of all this component's children sides + their margin */
+		/**
+		 * Return the sum of all this component's children sides + their margin, and the gaps between
+		 * them (only ever asked for along the main axis, where the gaps are).
+		 */
 		getChildrenSideSum(dimension: 'width' | 'height'): number {
 
-			return this.childrenBoxes.reduce( ( accu, child ) => {
+			const gaps = this.getGap() * Math.max( 0, this.childrenBoxes.length - 1 );
+			return gaps + this.childrenBoxes.reduce( ( accu, child ) => {
 
 				const margin = ( ( child.margin as number ) * 2 ) || 0;
 

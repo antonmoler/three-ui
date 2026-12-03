@@ -47,9 +47,9 @@ export function textAlign(lines: TextLine[], ALIGNMENT: TextAlignValue, INNER_WI
 			// do not process last line for justify-left or justify-right
 			if ( ALIGNMENT.indexOf( '-' ) !== -1 && i === lines.length - 1 ) return;
 
-			// can only justify is space is remaining
+			// can only justify is space is remaining (a full line doesn't stop the next ones)
 			const REMAINING_SPACE = INNER_WIDTH - line.width;
-			if ( REMAINING_SPACE <= 0 ) return;
+			if ( REMAINING_SPACE <= 0 ) continue;
 
 			// count the valid spaces to extend
 			// Do not take the first nor the last space into account
@@ -59,6 +59,7 @@ export function textAlign(lines: TextLine[], ALIGNMENT: TextAlignValue, INNER_WI
 				validSpaces += line[ j ]!.glyph === ' ' ? 1 : 0;
 
 			}
+			if ( validSpaces === 0 ) continue;
 			const additionalSpace = REMAINING_SPACE / validSpaces;
 
 

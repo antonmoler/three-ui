@@ -1,7 +1,7 @@
 import path from 'node:path';
-import sharp from 'sharp';
 
 import type { FontChar, FontJSON, FontKerning } from '../components/core/font-types.js';
+import { loadSharp, writeFileAtomic } from './cache.js';
 import { packAtlasPages } from './uiAtlasPlugin.js';
 
 interface PlayCanvasChar {
@@ -37,6 +37,7 @@ export async function generateTTFFont(
 	maxSize: number,
 	pxRange: number,
 	textureFile: string,
+	glyphSize = 64,
 ): Promise<GeneratedTTFFont> {
 
 	const rootPackage = '@playcanvas/font-tools';
@@ -56,7 +57,7 @@ export async function generateTTFFont(
 		generated = await fontTools.generateFont( {
 			chars: characters,
 			fontName: name,
-			size: 64,
+			size: glyphSize,
 			pxrange: pxRange,
 			glyphSource,
 			imageBackend: imageTools.createNodeImageBackend(),
@@ -86,29 +87,39 @@ export async function generateTTFFont(
 	const height = Math.max( 1, page.usedHeight );
 	const byId = new Map( entries.map( entry => [ `${ entry.id }`, entry ] ) );
 	const sourcePages = generated.textures.map( texture => Buffer.from( texture ) );
+	const sharp = await loadSharp();
 	const composites = await Promise.all( page.placements.map( async placement => {
 
 		const entry = byId.get( placement.file )!;
+		// Raw pixels: no PNG encode/decode round trip per glyph.
+		const { data, info } = await sharp( sourcePages[ entry.map ]! ).extract( {
+			left: entry.x,
+			top: entry.y,
+			width: entry.width,
+			height: entry.height,
+		} ).raw().toBuffer( { resolveWithObject: true } );
 		return {
-			input: await sharp( sourcePages[ entry.map ]! ).extract( {
-				left: entry.x,
-				top: entry.y,
-				width: entry.width,
-				height: entry.height,
-			} ).png().toBuffer(),
+			input: data,
+			raw: { width: info.width, height: info.height, channels: info.channels },
 			left: placement.x,
 			top: placement.y,
 		};
 
 	} ) );
-	await sharp( {
+	await writeFileAtomic( textureFile, await sharp( {
 		create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-	} ).composite( composites ).png( { compressionLevel: 9, adaptiveFiltering: true } ).toFile( textureFile );
+	} ).composite( composites ).png( { compressionLevel: 9, adaptiveFiltering: true } ).toBuffer() );
 
 	const placements = new Map( page.placements.map( placement => [ placement.file, placement ] ) );
 	const topBearing = Math.min( ...drawable.map( entry => entry.yoffset ) );
 	const horizontalBearings = drawable.map( entry => entry.xoffset ).sort( ( a, b ) => a - b );
 	const horizontalBearing = horizontalBearings[ Math.floor( horizontalBearings.length / 2 ) ] ?? 0;
+	// Glyph boxes (width/height) come in atlas pixels, which grow with glyphSize; advances,
+	// bearings and kerning come in units that do not (32 to the em at any size). Both are
+	// put on one scale: the nominal size grows with glyphSize (32 at the default 64), and
+	// the size-independent metrics with it, so text keeps its size and spacing at any glyphSize.
+	const nominal = 32 * glyphSize / 64;
+	const metric = glyphSize / 64;
 	const chars: FontChar[] = entries.map( entry => {
 
 		const placement = placements.get( `${ entry.id }` );
@@ -123,9 +134,9 @@ export async function generateTTFFont(
 			// Remove the common bitmap padding while preserving relative optical bearings.
 			// The inverted delta compensates narrow glyphs (such as a comma) whose mark is
 			// already positioned farther inside the fixed-size generated glyph bitmap.
-			xoffset: whitespace ? 0 : horizontalBearing - entry.xoffset,
-			yoffset: whitespace ? 0 : entry.yoffset - topBearing,
-			xadvance: entry.xadvance,
+			xoffset: whitespace ? 0 : ( horizontalBearing - entry.xoffset ) * metric,
+			yoffset: whitespace ? 0 : ( entry.yoffset - topBearing ) * metric,
+			xadvance: entry.xadvance * metric,
 			page: 0,
 		};
 
@@ -133,7 +144,7 @@ export async function generateTTFFont(
 	const kernings: FontKerning[] = [];
 	for ( const [ first, seconds ] of Object.entries( generated.data.kerning ?? {} ) ) {
 
-		for ( const [ second, amount ] of Object.entries( seconds ) ) kernings.push( { first: Number( first ), second: Number( second ), amount } );
+		for ( const [ second, amount ] of Object.entries( seconds ) ) kernings.push( { first: Number( first ), second: Number( second ), amount: amount * metric } );
 
 	}
 	return {
@@ -141,8 +152,10 @@ export async function generateTTFFont(
 		height,
 		font: {
 			pages: [ path.basename( textureFile ) ],
-			info: { face: generated.data.info.face ?? name, size: 32, charset: chars.map( glyph => glyph.char ).join( '' ) },
-			common: { lineHeight: 32, base: 32, scaleW: width, scaleH: height, pages: 1 },
+			info: { face: generated.data.info.face ?? name, size: nominal, charset: chars.map( glyph => glyph.char ).join( '' ) },
+			common: { lineHeight: nominal, base: nominal, scaleW: width, scaleH: height, pages: 1 },
+			// The atlas's distance range: text reads it (getFontPXRange) unless given fontPXRange.
+			distanceField: { fieldType: 'msdf', distanceRange: pxRange },
 			chars,
 			kernings,
 		},

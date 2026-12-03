@@ -73,17 +73,6 @@ export function alignItems(boxComponent: LayoutContainerBox, DIRECTION: string):
 
 }
 
-/** @deprecated // @TODO: Be remove upon 7.x.x */
-export function warnAboutDeprecatedAlignItems(alignment: string): void {
-
-	if ( DEPRECATED_ALIGN_ITEMS.indexOf( alignment ) !== -1 ) {
-
-		console.warn( `alignItems === '${ alignment }' is deprecated and will be remove in 7.x.x. Fallback are 'start'|'end'` );
-
-	}
-
-}
-
 const AVAILABLE_ALIGN_ITEMS: AlignItemsValue[] = [
 	START,
 	CENTER,
@@ -93,12 +82,4 @@ const AVAILABLE_ALIGN_ITEMS: AlignItemsValue[] = [
 	'right', // @TODO: Be remove upon 7.x.x
 	'bottom', // @TODO: Be remove upon 7.x.x
 	'left' // @TODO: Be remove upon 7.x.x
-];
-
-// @TODO: Be remove upon 7.x.x
-const DEPRECATED_ALIGN_ITEMS = [
-	'top',
-	'right',
-	'bottom',
-	'left'
 ];

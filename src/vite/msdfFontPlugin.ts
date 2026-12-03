@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import sharp from 'sharp';
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 
 import type { FontChar, FontJSON } from '../components/core/font-types.js';
+import { asBytes, fileExists, getFontToolsVersion, loadSharp, pruneCache, toPosixPath, touch, writeFileAtomic } from './cache.js';
 import { generateTTFFont } from './ttfFontGenerator.js';
 import { packAtlasPages } from './uiAtlasPlugin.js';
 
@@ -26,6 +26,8 @@ export interface MSDFSubsetFontOptions {
 	maxSize?: number;
 	/** TTF/OTF MSDF distance range in pixels. Defaults to `4`. */
 	pxRange?: number;
+	/** TTF/OTF glyph size in the atlas, in pixels (sharper large text and outlines, a bigger atlas). Defaults to `64`. */
+	glyphSize?: number;
 }
 
 export interface MSDFFontPluginOptions {
@@ -50,6 +52,8 @@ interface GeneratedFont {
 	width: number;
 	height: number;
 	bytes: number;
+	/** True when reused from the cache folder. */
+	cached: boolean;
 }
 
 async function walkSource(input: string): Promise<string[]> {
@@ -115,18 +119,16 @@ async function collectCharacters(font: ResolvedFont): Promise<string> {
 
 }
 
-function fontSignature(sourceBytes: Buffer, textureBytes: Buffer | undefined, characters: string, maxSize: number, pxRange: number): string {
+/** Cache key of one generated subset; every part is length-delimited, so no two inputs collide. */
+export function fontSignature(sourceBytes: Uint8Array, textureBytes: Uint8Array | undefined, characters: string, maxSize: number, pxRange: number, glyphSize: number, generatorVersion: string): string {
 
-	return createHash( 'sha256' )
-		.update( 'three-ui-msdf-subset-v8\0' )
-		.update( sourceBytes.toString( 'base64' ) )
-		.update( '\0' )
-		.update( textureBytes?.toString( 'base64' ) ?? '' )
-		.update( '\0' )
-		.update( characters )
-		.update( String( maxSize ) )
-		.update( String( pxRange ) )
-		.digest( 'hex' );
+	const hash = createHash( 'sha256' ).update( 'three-ui-msdf-subset-v11\0' );
+	for ( const part of [ sourceBytes, textureBytes ?? '', characters, String( maxSize ), String( pxRange ), String( glyphSize ), generatorVersion ] ) {
+
+		hash.update( `${ typeof part === 'string' ? Buffer.byteLength( part ) : part.byteLength }\0` ).update( part ).update( '\0' );
+
+	}
+	return hash.digest( 'hex' );
 
 }
 
@@ -136,10 +138,36 @@ function glyphKey(fontName: string, glyph: FontChar): string {
 
 }
 
-async function exists(file: string): Promise<boolean> {
+function escapeRegExp(value: string): string {
 
-	try { await stat( file ); return true; }
-	catch { return false; }
+	return value.replace( /[.*+?^${}()|[\]\\]/g, '\\$&' );
+
+}
+
+/**
+ * Trusts a cached subset only when it is complete: the JSON (written last, so it
+ * doubles as the completion marker) parses, and the PNG decodes at the size the
+ * JSON names. Anything else is regenerated.
+ */
+async function readCachedFont(jsonFile: string, textureFile: string): Promise<{ font: FontJSON; bytes: number } | null> {
+
+	if ( !await fileExists( jsonFile ) || !await fileExists( textureFile ) ) return null;
+	try {
+
+		const text = await readFile( jsonFile, 'utf8' );
+		const font = JSON.parse( text ) as FontJSON;
+		if ( !Array.isArray( font.chars ) || !font.common ) return null;
+		const sharp = await loadSharp();
+		const metadata = await sharp( textureFile ).metadata();
+		if ( metadata.width !== ( font.common.scaleW ?? metadata.width ) || metadata.height !== ( font.common.scaleH ?? metadata.height ) ) return null;
+		const textureStat = await stat( textureFile );
+		return { font, bytes: textureStat.size + Buffer.byteLength( text ) };
+
+	} catch {
+
+		return null;
+
+	}
 
 }
 
@@ -153,42 +181,70 @@ async function generateSubset(font: ResolvedFont, outputDirectory: string): Prom
 	if ( !characters ) throw new Error( `MSDF font "${ font.name }" has an empty character set` );
 	const maxSize = font.maxSize ?? 512;
 	const pxRange = font.pxRange ?? 4;
+	const glyphSize = font.glyphSize ?? 64;
+	if ( glyphSize < 8 || glyphSize > 256 ) throw new RangeError( `MSDF font "${ font.name }" glyphSize must be between 8 and 256` );
 	if ( maxSize < 1 || maxSize > 2048 ) throw new RangeError( `MSDF font "${ font.name }" maxSize must be between 1 and 2048` );
 	if ( pxRange <= 0 ) throw new RangeError( `MSDF font "${ font.name }" pxRange must be positive` );
-	const signature = fontSignature( sourceBytes, textureBytes, characters, maxSize, pxRange );
+	const isTTF = /\.(?:ttf|otf)$/i.test( font.source );
+	if ( isTTF && font.texture ) throw new Error( `MSDF font "${ font.name }" must not define texture for a TTF/OTF source` );
+	const signature = fontSignature( asBytes( sourceBytes ), textureBytes && asBytes( textureBytes ), characters, maxSize, pxRange, glyphSize, isTTF ? await getFontToolsVersion() : 'json' );
 	const stem = `${ font.name }-${ signature.slice( 0, 12 ) }`;
 	const jsonFile = path.join( outputDirectory, `${ stem }.json` );
 	const textureFile = path.join( outputDirectory, `${ stem }.png` );
-	if ( await exists( jsonFile ) && await exists( textureFile ) ) {
+	const ownFile = new RegExp( `^${ escapeRegExp( font.name ) }-[0-9a-f]{12}\\.(?:json|png)(?:\\..+\\.tmp)?$` );
+	const prune = (): Promise<void> => pruneCache( outputDirectory, name => ownFile.test( name ), name => name.startsWith( `${ stem }.` ) && !name.endsWith( '.tmp' ) );
 
-		const cached = JSON.parse( await readFile( jsonFile, 'utf8' ) ) as FontJSON;
-		const textureStat = await stat( textureFile );
-		const jsonStat = await stat( jsonFile );
+	const cached = await readCachedFont( jsonFile, textureFile );
+	if ( cached ) {
+
+		await touch( [ jsonFile, textureFile ] );
+		await prune();
 		return {
 			jsonFile,
 			textureFile,
 			signature,
-			glyphs: cached.chars.length,
-			width: cached.common.scaleW ?? 1,
-			height: cached.common.scaleH ?? 1,
-			bytes: textureStat.size + jsonStat.size,
+			glyphs: cached.font.chars.length,
+			width: cached.font.common.scaleW ?? 1,
+			height: cached.font.common.scaleH ?? 1,
+			bytes: cached.bytes,
+			cached: true,
 		};
 
 	}
-	if ( /\.(?:ttf|otf)$/i.test( font.source ) ) {
+	// Missing, incomplete or corrupt: regenerate. Writes are atomic renames, so
+	// a parallel build reading the same files never sees a partial one.
+	const result = await generateFontFiles( font, sourceBytes, textureBytes, characters, maxSize, pxRange, glyphSize, isTTF, jsonFile, textureFile );
+	await prune();
+	return { ...result, signature, cached: false };
 
-		if ( font.texture ) throw new Error( `MSDF font "${ font.name }" must not define texture for a TTF/OTF source` );
-		const generated = await generateTTFFont( font.name, Uint8Array.from( sourceBytes ), characters, maxSize, pxRange, textureFile );
-		await writeFile( jsonFile, JSON.stringify( generated.font ) );
-		const [ textureStat, jsonStat ] = await Promise.all( [ stat( textureFile ), stat( jsonFile ) ] );
+}
+
+async function generateFontFiles(
+	font: ResolvedFont,
+	sourceBytes: Buffer,
+	textureBytes: Buffer | undefined,
+	characters: string,
+	maxSize: number,
+	pxRange: number,
+	glyphSize: number,
+	isTTF: boolean,
+	jsonFile: string,
+	textureFile: string,
+): Promise<Omit<GeneratedFont, 'signature' | 'cached'>> {
+
+	if ( isTTF ) {
+
+		const generated = await generateTTFFont( font.name, Uint8Array.from( sourceBytes ), characters, maxSize, pxRange, textureFile, glyphSize );
+		const json = JSON.stringify( generated.font );
+		await writeFileAtomic( jsonFile, json );
+		const textureStat = await stat( textureFile );
 		return {
 			jsonFile,
 			textureFile,
-			signature,
 			glyphs: generated.font.chars.length,
 			width: generated.width,
 			height: generated.height,
-			bytes: textureStat.size + jsonStat.size,
+			bytes: textureStat.size + Buffer.byteLength( json ),
 		};
 
 	}
@@ -213,19 +269,22 @@ async function generateSubset(font: ResolvedFont, outputDirectory: string): Prom
 	const width = Math.max( 1, page.usedWidth );
 	const height = Math.max( 1, page.usedHeight );
 	const byKey = new Map( drawable.map( glyph => [ glyphKey( font.name, glyph ), glyph ] ) );
+	const sharp = await loadSharp();
 	const composites = await Promise.all( page.placements.map( async placement => {
 
 		const glyph = byKey.get( placement.file )!;
+		const { data, info } = await sharp( textureBytes ).extract( { left: glyph.x!, top: glyph.y!, width: glyph.width, height: glyph.height } ).raw().toBuffer( { resolveWithObject: true } );
 		return {
-			input: await sharp( textureBytes ).extract( { left: glyph.x!, top: glyph.y!, width: glyph.width, height: glyph.height } ).png().toBuffer(),
+			input: data,
+			raw: { width: info.width, height: info.height, channels: info.channels },
 			left: placement.x,
 			top: placement.y,
 		};
 
 	} ) );
-	await sharp( {
+	await writeFileAtomic( textureFile, await sharp( {
 		create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-	} ).composite( composites ).png( { compressionLevel: 9, adaptiveFiltering: true } ).toFile( textureFile );
+	} ).composite( composites ).png( { compressionLevel: 9, adaptiveFiltering: true } ).toBuffer() );
 	const placements = new Map( page.placements.map( placement => [ placement.file, placement ] ) );
 	const subsetChars = glyphs.map( glyph => {
 
@@ -243,9 +302,10 @@ async function generateSubset(font: ResolvedFont, outputDirectory: string): Prom
 		kernings: sourceFont.kernings.filter( kerning => includedIds.has( kerning.first ) && includedIds.has( kerning.second ) ),
 	};
 	delete subset._kernings;
-	await writeFile( jsonFile, JSON.stringify( subset ) );
-	const [ textureStat, jsonStat ] = await Promise.all( [ stat( textureFile ), stat( jsonFile ) ] );
-	return { jsonFile, textureFile, signature, glyphs: subsetChars.length, width, height, bytes: textureStat.size + jsonStat.size };
+	const json = JSON.stringify( subset );
+	await writeFileAtomic( jsonFile, json );
+	const textureStat = await stat( textureFile );
+	return { jsonFile, textureFile, glyphs: subsetChars.length, width, height, bytes: textureStat.size + Buffer.byteLength( json ) };
 
 }
 
@@ -257,7 +317,7 @@ function msdfFontPluginImpl(options: MSDFFontPluginOptions): Plugin {
 	let fonts: ResolvedFont[] = [];
 	let server: ViteDevServer | undefined;
 	const generated = new Map<string, GeneratedFont>();
-	let rebuildQueue: Promise<void> = Promise.resolve();
+	let rebuildQueue: Promise<unknown> = Promise.resolve();
 	const resolveFonts = (): void => {
 
 		fonts = Object.entries( options.fonts ).map( ( [ name, font ] ) => ( {
@@ -269,9 +329,11 @@ function msdfFontPluginImpl(options: MSDFFontPluginOptions): Plugin {
 		} ) );
 
 	};
-	const buildFonts = async (): Promise<void> => {
+	/** Builds every font; true when any font's output differs from the previous build. */
+	const buildFonts = async (): Promise<boolean> => {
 
 		await mkdir( outputDirectory, { recursive: true } );
+		let changed = false;
 		for ( const font of fonts ) {
 
 			let result: GeneratedFont;
@@ -285,16 +347,20 @@ function msdfFontPluginImpl(options: MSDFFontPluginOptions): Plugin {
 				throw new Error( `Failed to generate MSDF font "${ font.name }":\n${ detail }`, { cause: error } );
 
 			}
+			if ( generated.get( font.name )?.signature !== result.signature ) changed = true;
 			generated.set( font.name, result );
-			if ( options.report !== false ) config.logger.info( `[three-ui-font] ${ font.name }: ${ result.glyphs } glyphs, ${ result.width }x${ result.height }, ${ ( result.bytes / 1024 ).toFixed( 1 ) } KB, cache ${ result.signature.slice( 0, 8 ) }` );
+			if ( options.report !== false ) config.logger.info( `[three-ui-font] ${ font.name }: ${ result.glyphs } glyphs, ${ result.width }x${ result.height }, ${ ( result.bytes / 1024 ).toFixed( 1 ) } KB, cache ${ result.signature.slice( 0, 8 ) }${ result.cached ? ' (hit)' : '' }` );
 
 		}
+		return changed;
 
 	};
-	const queueBuild = (): Promise<void> => {
+	const queueBuild = (): Promise<boolean> => {
 
-		rebuildQueue = rebuildQueue.then( buildFonts );
-		return rebuildQueue;
+		const next = rebuildQueue.then( buildFonts );
+		// A failed build must not poison the queue: the next change retries.
+		rebuildQueue = next.catch( () => undefined );
+		return next;
 
 	};
 
@@ -304,7 +370,9 @@ function msdfFontPluginImpl(options: MSDFFontPluginOptions): Plugin {
 		configResolved(resolved) {
 
 			config = resolved;
-			outputDirectory = path.join( config.cacheDir, `three-ui-msdf-font-${ config.command }` );
+			// Files are content-addressed and written atomically, so dev, builds and
+			// parallel builds can share one folder (and one another's cache hits).
+			outputDirectory = path.join( config.cacheDir, 'three-ui-msdf-font' );
 			resolveFonts();
 
 		},
@@ -316,8 +384,10 @@ function msdfFontPluginImpl(options: MSDFFontPluginOptions): Plugin {
 
 				const resolved = path.resolve( file );
 				if ( ![ ...watched ].some( watchedFile => resolved === watchedFile || resolved.startsWith( `${ watchedFile }${ path.sep }` ) ) ) return;
-				void queueBuild().then( () => {
+				void queueBuild().then( fontChanged => {
 
+					// Same glyphs (a code-only edit in a scanned folder): leave it to HMR.
+					if ( !fontChanged ) return;
 					server!.moduleGraph.invalidateAll();
 					server!.ws.send( { type: 'full-reload' } );
 
@@ -364,7 +434,7 @@ function msdfFontPluginImpl(options: MSDFFontPluginOptions): Plugin {
 			const name = id.slice( VIRTUAL_PREFIX.length );
 			const result = generated.get( name );
 			if ( !result ) throw new Error( `MSDF subset was not generated: ${ name }` );
-			return `import family from ${ JSON.stringify( result.jsonFile ) };\nimport texture from ${ JSON.stringify( `${ result.textureFile }?url` ) };\nexport default { family, texture };`;
+			return `import family from ${ JSON.stringify( toPosixPath( result.jsonFile ) ) };\nimport texture from ${ JSON.stringify( `${ toPosixPath( result.textureFile ) }?url` ) };\nexport default { family, texture };`;
 
 		},
 	};

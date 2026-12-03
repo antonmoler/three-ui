@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `width`, `height` | `number \| "N%"` | Размер компонента |
 | `aspectRatio` | `number` | Вычисляет отсутствующую сторону |
-| `margin`, `padding`, `gap` | `number \| "N%"` | Внешний, внутренний и межэлементный отступ |
+| `margin`, `padding`, `gap` | `number \| "N%"` | Внешний, внутренний и межэлементный отступ. `gap` работает и во flex (между соседями по `flexDirection`, процент — от главной оси контейнера), и в grid |
 | `position` | `relative \| absolute` | Участие во flow родителя |
 | `left`, `right`, `top`, `bottom` | `number \| "N%"` | Привязка absolute-компонента |
 | `x`, `y` | `number \| "N%"` | Дополнительное смещение |

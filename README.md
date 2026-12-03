@@ -89,6 +89,13 @@ bun run build:lib
 npm pack --dry-run --ignore-scripts
 ```
 
+A linked checkout serves its TypeScript source to consumers that enable the
+`source` export condition, but a consumer's `vite.config.ts` is loaded by Node
+without that condition: the Vite plugins (`@three/ui/vite`) always run from
+`dist`. After editing anything in `src/vite`, run `bun run build:lib` (or keep
+`bun run watch:lib` running). `bun run check:dist` fails when any `src` file is
+newer than `dist`.
+
 Projects importing virtual MSDF font modules can add the client declarations to
 their Vite environment file:
 
@@ -200,6 +207,21 @@ as pointer/touch, while `keyDown` bubbles to parents so a modal can handle
 	})),
 }
 ```
+
+### Vite plugins and `sharp`
+
+`@three/ui/vite` (`uiAtlasPlugin`, `msdfFontPlugin`) needs
+[`sharp`](https://sharp.pixelplumbing.com/) at build time; TTF/OTF fonts also
+need `@playcanvas/font-tools`. Both are optional peer dependencies because the
+runtime entries never use them, so install them in the consuming project:
+
+```sh
+bun add -d sharp @playcanvas/font-tools
+```
+
+Generated atlases and font subsets are cached under Vite's `cacheDir`, keyed by
+their content and written atomically, so repeated and parallel builds sharing one
+`cacheDir` reuse them safely. Entries unused for an hour are pruned.
 
 ### Automatic UI texture atlases
 

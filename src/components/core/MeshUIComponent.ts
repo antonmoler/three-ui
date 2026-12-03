@@ -1,10 +1,9 @@
-import { Plane, Vector3, type Object3D, type Color, type Texture } from 'three';
+import { Plane, Vector3, type BufferGeometry, type Material, type Object3D, type Color, type Texture } from 'three';
 
 import FontLibrary from './FontLibrary.js';
 import UpdateManager, { type UpdatableComponent } from './UpdateManager.js';
 
 import DEFAULTS from '../../utils/Defaults.js';
-import { warnAboutDeprecatedAlignItems } from '../../utils/block-layout/AlignItems';
 import type { Constructor } from '../../utils/mix';
 import type { FontJSON } from './font-types';
 
@@ -79,6 +78,8 @@ export interface MeshUIOptions {
 	letterSpacing?: number;
 	interLine?: number;
 	margin?: number;
+	/** Space between consecutive flex children along `contentDirection` (not before the first or after the last). */
+	gap?: number;
 	contentDirection?: string;
 	justifyContent?: string;
 	alignContent?: string;
@@ -106,7 +107,8 @@ export interface MeshUIOptions {
 	borderOpacity?: number;
 	hiddenOverflow?: boolean;
 	fontFamily?: string | FontJSON;
-	fontTexture?: Texture;
+	/** The MSDF atlas: a loaded Texture, or the URL (or `FontLibrary.addFont` name) to load it from. */
+	fontTexture?: Texture | string;
 	[ key: string ]: unknown;
 }
 
@@ -182,6 +184,7 @@ export interface MeshUIComponentInstance extends Object3D, MeshUIOptions {
 	getAlignContent(): string;
 	getAlignItems(): string;
 	getContentDirection(): string;
+	getGap(): number;
 	getJustifyContent(): string;
 	getInterLine(): number;
 	getOffset(): number;
@@ -217,6 +220,17 @@ This is the core module of three-mesh-ui. Every component is composed with it.
 It owns the principal public methods of a component : set, setupState and setState.
 
  */
+/** set()'s change test: loose equality, and colors compared by value (a new Color of the same value is no change). */
+function sameValue(current: unknown, next: unknown): boolean {
+
+	// eslint-disable-next-line eqeqeq
+	if ( current == next ) return true;
+	const a = current as Color | null | undefined;
+	const b = next as Color | null | undefined;
+	return !!( a && b && a.isColor && b.isColor && a.equals( b ) );
+
+}
+
 export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Base: TBase): TBase & Constructor<MeshUIComponentInstance> {
 
 	// Not `implements MeshUIComponentInstance` — that interface carries
@@ -247,6 +261,10 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		declare isInline?: boolean;
 		declare isText?: boolean;
 		declare isInlineBlock?: boolean;
+
+		/** The fontFamily / fontTexture last passed to set(): loaded once, not on every set(). */
+		declare _fontFamilySource?: string | FontJSON;
+		declare _fontTextureSource?: Texture | string;
 
 		constructor(...args: any[]) {
 
@@ -373,15 +391,12 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 		getFontTexture(): Texture {
 
-			const self = this as unknown as { fontTexture?: Texture };
+			// own or inherited; the default texture when no ancestor has one yet (DEFAULTS has
+			// no `fontTexture` key, so a plain _getProperty lookup ended on undefined)
+			for ( let node: MeshUIComponentInstance | null = this as unknown as MeshUIComponentInstance; node; node = node.parentUI ) {
 
-			if ( self[ 'fontTexture' ] === undefined && this.parentUI ) {
-
-				return ( this.parent as unknown as MeshUIComponentInstance )._getProperty( 'fontTexture' ) as Texture;
-
-			} else if ( self[ 'fontTexture' ] !== undefined ) {
-
-				return self[ 'fontTexture' ]!;
+				const texture = ( node as unknown as { fontTexture?: Texture } ).fontTexture;
+				if ( texture !== undefined ) return texture;
 
 			}
 
@@ -462,9 +477,23 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 		}
 
+		/**
+		 * The font atlas's distance range in pixels: fontPXRange when set on this
+		 * component or a parent, else the font's own (BMFont `distanceField`, as
+		 * msdfFontPlugin writes it), else the default. The shader's edge width is
+		 * worked out from it: a wrong one blurs or hardens every edge.
+		 */
 		getFontPXRange(): number {
 
-			return this._getProperty( 'fontPXRange' ) as number;
+			for ( let node: MeshUIComponentInstance | null = this as unknown as MeshUIComponentInstance; node; node = node.parentUI ? node.parent as unknown as MeshUIComponentInstance : null ) {
+
+				const own = ( node as unknown as Record<string, unknown> ).fontPXRange;
+				if ( own !== undefined ) return own as number;
+
+			}
+			const font = this.getFontFamily();
+			const range = typeof font === 'object' ? ( font as { distanceField?: { distanceRange?: number } } | null )?.distanceField?.distanceRange : undefined;
+			return typeof range === 'number' && range > 0 ? range : DEFAULTS.fontPXRange;
 
 		}
 
@@ -586,6 +615,13 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 		}
 
+		getGap(): number {
+
+			const self = this as unknown as { gap?: number };
+			return self.gap || 0;
+
+		}
+
 		getJustifyContent(): string {
 
 			return ( this as unknown as { justifyContent?: string } ).justifyContent || DEFAULTS.justifyContent;
@@ -654,16 +690,23 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		 * Try to retrieve parentUI after each structural change
 		 * @private
 		 */
-		_rebuildParentUI = (): void => {
+		_rebuildParentUI = (event?: { type: string }): void => {
 
 			const parent = this.parent as unknown as MeshUIComponentInstance | null;
+			const updatable = this as unknown as UpdatableComponent;
 			if ( parent && parent.isUI ) {
 
 				this.parentUI = parent;
+				// reached through its parent's traversal from now on
+				UpdateManager.unregister( updatable );
 
 			} else {
 
 				this.parentUI = null;
+				// a root again when put under a plain Object3D; a detached component is not
+				// tracked (nothing keeps it alive), set() or a later add registers it again
+				if ( event?.type === 'added' ) UpdateManager.register( updatable );
+				else UpdateManager.unregister( updatable );
 
 			}
 
@@ -675,10 +718,10 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		 */
 		override add(...objects: Object3D[]): this {
 
-			for ( const object of objects ) {
+			// The parent positions its UI children (and may be sized by them)
+			if ( objects.some( object => ( object as unknown as MeshUIComponentInstance ).isUI ) ) {
 
-				// An inline component relies on its parent for positioning
-				if ( ( object as unknown as MeshUIComponentInstance ).isInline ) this.update( undefined, true );
+				UpdateManager.requestLayoutChain( this as unknown as UpdatableComponent );
 
 			}
 
@@ -696,10 +739,10 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		 */
 		override remove(...objects: Object3D[]): this {
 
-			for ( const object of objects ) {
+			// The remaining UI children get repositioned
+			if ( objects.some( object => ( object as unknown as MeshUIComponentInstance ).isUI ) ) {
 
-				// An inline component relies on its parent for positioning
-				if ( ( object as unknown as MeshUIComponentInstance ).isInline ) this.update( undefined, true );
+				UpdateManager.requestLayoutChain( this as unknown as UpdatableComponent );
 
 			}
 
@@ -732,22 +775,22 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			( this as unknown as { fontFamily: string | FontJSON } ).fontFamily = font;
 
-			this.traverse( ( child ) => {
-
-				if ( ( child as unknown as MeshUIComponentInstance ).isUI ) ( child as unknown as MeshUIComponentInstance ).update( true, true, false );
-
-			} );
-
-			this.getHighestParent().update( false, true, false );
+			// every text below measures with it; the ancestors may be sized by those texts
+			this.update( true, true, false );
+			if ( this.parentUI ) UpdateManager.requestLayoutChain( this.parentUI as unknown as UpdatableComponent );
 
 		}
 
 		/** @private - "package protected" */
 		_updateFontTexture(texture: Texture): void {
 
-			( this as unknown as { fontTexture: Texture } ).fontTexture = texture;
+			const self = this as unknown as { fontTexture?: Texture };
+			if ( self.fontTexture === texture ) return;
+			self.fontTexture = texture;
 
-			this.getHighestParent().update( false, true, false );
+			// Glyph sizes don't depend on the atlas: only the texts below need it, as
+			// their material's texture, and to build their mesh when they waited for it.
+			this.update( false, true, true );
 
 		}
 
@@ -758,7 +801,12 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		 */
 		set(options: MeshUIOptions): void {
 
-			let parsingNeedsUpdate: boolean | undefined, layoutNeedsUpdate: boolean | undefined, innerNeedsUpdate: boolean | undefined;
+			// What changed, split by who reads it: properties the children inherit
+			// (read through _getProperty) update the whole subtree, the others only this
+			// component; its children follow its relayout (see UpdateManager).
+			let parsingNeedsUpdate = false;
+			let layoutNeedsUpdate = false, ownLayoutNeedsUpdate = false;
+			let innerNeedsUpdate = false, ownInnerNeedsUpdate = false;
 
 			// Register to the update manager, so that it knows when to update
 
@@ -766,34 +814,7 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			// Abort if no option passed
 
-			if ( !options || Object.keys( options ).length === 0 ) return;
-
-			// DEPRECATION Warnings until -------------------------------------- 7.x.x ---------------------------------------
-
-			// Align content has been removed
-			if ( options[ 'alignContent' ] ) {
-
-				options[ 'alignItems' ] = options[ 'alignContent' ];
-
-				if ( !options[ 'textAlign' ] ) {
-
-					options[ 'textAlign' ] = options[ 'alignContent' ];
-
-				}
-
-				console.warn( '`alignContent` property has been deprecated, please rely on `alignItems` and `textAlign` instead.' );
-
-				delete options[ 'alignContent' ];
-
-			}
-
-			// Align items left top bottom right will be removed
-			if ( options[ 'alignItems' ] ) {
-
-				warnAboutDeprecatedAlignItems( options[ 'alignItems' ] as string );
-
-			}
-
+			if ( !options ) return;
 
 			// Set this component parameters according to options, and trigger updates accordingly
 			// The benefit of having two types of updates, is to put everthing that takes time
@@ -802,90 +823,101 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			const self = this as unknown as Record<string, unknown>;
 
-			for ( const prop of Object.keys( options ) ) {
+			for ( const prop in options ) {
 
-				if ( self[ prop ] != options[ prop ] ) {
+				const value = options[ prop ];
+				if ( sameValue( self[ prop ], value ) ) continue;
 
-					switch ( prop ) {
+				switch ( prop ) {
 
-						case 'content':
-						case 'fontSize':
-						case 'fontKerning':
-						case 'breakOn':
-						case 'whiteSpace':
-							if ( this.isText ) parsingNeedsUpdate = true;
-							layoutNeedsUpdate = true;
-							self[ prop ] = options[ prop ];
-							break;
+					// inherited, and measured: texts below must measure again
+					case 'content':
+					case 'fontSize':
+					case 'fontKerning':
+					case 'breakOn':
+					case 'whiteSpace':
+						parsingNeedsUpdate = true;
+						layoutNeedsUpdate = true;
+						self[ prop ] = value;
+						break;
 
-						case 'bestFit':
-							if ( this.isBlock ) {
-								parsingNeedsUpdate = true;
-								layoutNeedsUpdate = true;
-							}
-							self[ prop ] = options[ prop ];
-							break;
+					case 'bestFit':
+						if ( this.isBlock ) {
+							parsingNeedsUpdate = true;
+							ownLayoutNeedsUpdate = true;
+						}
+						self[ prop ] = value;
+						break;
 
-						case 'width':
-						case 'height':
-						case 'padding':
-							if ( this.isInlineBlock || ( this.isBlock && this.getBestFit() != 'none' ) ) parsingNeedsUpdate = true;
-							layoutNeedsUpdate = true;
-							self[ prop ] = options[ prop ];
-							break;
+					case 'width':
+					case 'height':
+					case 'padding':
+						if ( this.isInlineBlock || ( this.isBlock && this.getBestFit() != 'none' ) ) parsingNeedsUpdate = true;
+						ownLayoutNeedsUpdate = true;
+						self[ prop ] = value;
+						break;
 
-						case 'letterSpacing':
-						case 'interLine':
-							if ( this.isBlock && this.getBestFit() != 'none' ) parsingNeedsUpdate = true;
-							layoutNeedsUpdate = true;
-							self[ prop ] = options[ prop ];
-							break;
+					case 'letterSpacing':
+						if ( this.isBlock && this.getBestFit() != 'none' ) parsingNeedsUpdate = true;
+						layoutNeedsUpdate = true;
+						self[ prop ] = value;
+						break;
 
-						case 'margin':
-						case 'contentDirection':
-						case 'justifyContent':
-						case 'alignContent':
-						case 'alignItems':
-						case 'textAlign':
-						case 'textType':
-							layoutNeedsUpdate = true;
-							self[ prop ] = options[ prop ];
-							break;
+					case 'interLine':
+						if ( this.isBlock && this.getBestFit() != 'none' ) parsingNeedsUpdate = true;
+						ownLayoutNeedsUpdate = true;
+						self[ prop ] = value;
+						break;
 
-						case 'fontColor':
-						case 'fontOpacity':
-						case 'fontWeight':
-						case 'fontOutlineWidth':
-						case 'fontOutlineExpand':
-						case 'fontOutlineColor':
-						case 'fontSupersampling':
-						case 'offset':
-						case 'backgroundColor':
-						case 'backgroundOpacity':
-						case 'backgroundTexture':
-						case 'backgroundUV':
-							innerNeedsUpdate = true;
-							self[ prop ] = options[ prop ];
-							break;
-						case 'backgroundShader':
-							innerNeedsUpdate = true;
-							self[ prop ] = options[ prop ];
-							( this as unknown as { rebuildBackgroundMaterial?: () => void } ).rebuildBackgroundMaterial?.();
-							break;
-						case 'backgroundSize':
-						case 'borderRadius':
-						case 'borderWidth':
-						case 'borderColor':
-						case 'borderOpacity':
-							innerNeedsUpdate = true;
-							self[ prop ] = options[ prop ];
-							break;
+					case 'margin':
+					case 'gap':
+					case 'contentDirection':
+					case 'justifyContent':
+					case 'alignItems':
+						ownLayoutNeedsUpdate = true;
+						self[ prop ] = value;
+						break;
 
-						case 'hiddenOverflow':
-							self[ prop ] = options[ prop ];
-							break;
+					case 'textAlign':
+					case 'textType':
+						layoutNeedsUpdate = true;
+						self[ prop ] = value;
+						break;
 
-					}
+					case 'fontColor':
+					case 'fontOpacity':
+					case 'fontWeight':
+					case 'fontOutlineWidth':
+					case 'fontOutlineExpand':
+					case 'fontOutlineColor':
+					case 'fontSupersampling':
+					case 'backgroundSize':
+					case 'borderRadius':
+					case 'borderWidth':
+					case 'borderColor':
+					case 'borderOpacity':
+						innerNeedsUpdate = true;
+						self[ prop ] = value;
+						break;
+
+					case 'offset':
+					case 'backgroundColor':
+					case 'backgroundOpacity':
+					case 'backgroundTexture':
+					case 'backgroundUV':
+						ownInnerNeedsUpdate = true;
+						self[ prop ] = value;
+						break;
+
+					case 'backgroundShader':
+						ownInnerNeedsUpdate = true;
+						self[ prop ] = value;
+						( this as unknown as { rebuildBackgroundMaterial?: () => void } ).rebuildBackgroundMaterial?.();
+						break;
+
+					case 'hiddenOverflow':
+						self[ prop ] = value;
+						break;
 
 				}
 
@@ -893,27 +925,33 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			// special cases, this.update() must be called only when some files finished loading
 
-			if ( options.fontFamily ) {
+			if ( options.fontFamily && options.fontFamily !== this._fontFamilySource ) {
 
+				this._fontFamilySource = options.fontFamily;
 				FontLibrary.setFontFamily( this as unknown as Parameters<typeof FontLibrary.setFontFamily>[ 0 ], options.fontFamily );
 
 			}
 
-			if ( options.fontTexture ) {
+			if ( options.fontTexture && options.fontTexture !== this._fontTextureSource ) {
 
-				FontLibrary.setFontTexture( this as unknown as Parameters<typeof FontLibrary.setFontTexture>[ 0 ], options.fontTexture as unknown as string );
+				this._fontTextureSource = options.fontTexture;
+				FontLibrary.setFontTexture( this as unknown as Parameters<typeof FontLibrary.setFontTexture>[ 0 ], options.fontTexture );
 
 			}
 
-			// if font kerning changes for a child of a block with Best Fit enabled, we need to trigger parsing for the parent as well.
-			if ( this.parentUI && this.parentUI.getBestFit() != 'none' ) this.parentUI.update( true, true, false );
+			const layoutChanged = layoutNeedsUpdate || ownLayoutNeedsUpdate;
+
+			// a block with Best Fit sizes its texts from their content and params: it has to fit them again
+			if ( ( parsingNeedsUpdate || layoutChanged ) && this.parentUI && this.parentUI.getBestFit() != 'none' ) this.parentUI.update( true, true, false );
 
 			// Call component update
 
-			this.update( parsingNeedsUpdate, layoutNeedsUpdate, innerNeedsUpdate );
+			const updatable = this as unknown as UpdatableComponent;
+			UpdateManager.requestUpdate( updatable, parsingNeedsUpdate, layoutNeedsUpdate, innerNeedsUpdate );
+			if ( ownLayoutNeedsUpdate || ownInnerNeedsUpdate ) UpdateManager.request( updatable, false, ownLayoutNeedsUpdate, ownInnerNeedsUpdate, true );
 
-
-			if ( layoutNeedsUpdate ) this.getHighestParent().update( false, true, false );
+			// the ancestors are positioned around (and may be sized by) this one
+			if ( layoutChanged && this.parentUI ) UpdateManager.requestLayoutChain( this.parentUI as unknown as UpdatableComponent );
 
 		}
 
@@ -951,20 +989,23 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 		}
 
-		/** Get completely rid of this component and its children, also unregister it for updates.
-		 *  `Object3D.clear()` returns `this`; the original untyped version returned nothing —
-		 *  returning `this` here is behavior-compatible (nothing here read the old return value)
-		 *  and satisfies the override contract. */
+		/** Get completely rid of this component and its children, also unregister it for updates
+		 *  and pending font loads. Note: unlike `Object3D.clear()`, it disposes the GPU resources
+		 *  of the whole subtree but leaves it attached (detach it with `removeFromParent()`).
+		 *  Returns `this`, as `Object3D.clear()` does. */
 		override clear(): this {
 
 			this.traverse( ( obj ) => {
 
 				UpdateManager.disposeOf( obj as unknown as UpdatableComponent );
+				if ( ( obj as unknown as MeshUIComponentInstance ).isUI ) FontLibrary.forget( obj as unknown as Parameters<typeof FontLibrary.forget>[ 0 ] );
 
-				const disposable = obj as unknown as { material?: { dispose(): void }; geometry?: { dispose(): void } };
-				if ( disposable.material ) disposable.material.dispose();
+				const disposable = obj as unknown as { material?: Material | Material[]; geometry?: BufferGeometry };
+				if ( Array.isArray( disposable.material ) ) disposable.material.forEach( material => material.dispose() );
+				else if ( disposable.material ) disposable.material.dispose();
 
-				if ( disposable.geometry ) disposable.geometry.dispose();
+				// the frames' plane geometry is one shared by every frame
+				if ( disposable.geometry && !disposable.geometry.userData.sharedUIGeometry ) disposable.geometry.dispose();
 
 			} );
 

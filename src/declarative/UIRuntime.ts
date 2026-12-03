@@ -28,15 +28,7 @@ export interface UIRuntimeMountOptions {
 	textureLoader?: TextureLoader;
 }
 
-function pointerPosition(canvas: HTMLCanvasElement, event: PointerEvent): { x: number; y: number } {
-
-	const rect = canvas.getBoundingClientRect();
-	return {
-		x: event.clientX - rect.left - rect.width / 2,
-		y: -( event.clientY - rect.top - rect.height / 2 ),
-	};
-
-}
+interface CanvasRect { left: number; top: number; width: number; height: number }
 
 /** A stable project-level UI handle. It owns the overlay scene, camera, input and responsive layout. */
 export class UIRuntime {
@@ -64,24 +56,54 @@ export class UIRuntime {
 	private readonly activityListeners = new Set<() => void>();
 	/** False: pointer input is ignored (see setInputEnabled). */
 	private inputEnabled = true;
+	/** Pointer that owns the current UI press; other pointers are ignored until it ends. */
+	private activePointer: number | null = null;
+	/** Canvas client rect, refreshed on resize and pointerdown (not on every move). */
+	private canvasRect?: CanvasRect;
+	private readonly pointer = { x: 0, y: 0 };
+	private pointerPosition(event: PointerEvent, refresh: boolean): { x: number; y: number } {
+
+		if ( refresh || !this.canvasRect ) this.canvasRect = this.canvas!.getBoundingClientRect();
+		const rect = this.canvasRect;
+		this.pointer.x = event.clientX - rect.left - rect.width / 2;
+		this.pointer.y = -( event.clientY - rect.top - rect.height / 2 );
+		return this.pointer;
+
+	}
+	private isActivePointer(event: PointerEvent): boolean {
+
+		return this.activePointer !== null && ( event.pointerId ?? -1 ) === this.activePointer;
+
+	}
 	private readonly pointerDown = (event: PointerEvent): void => {
 
 		if ( !this.canvas || !this.inputEnabled ) return;
 		this.notifyActivity();
-		const point = pointerPosition( this.canvas, event );
+		// Only the main mouse button presses UI. While one pointer holds a UI
+		// press, other fingers are left to the game (e.g. the joystick thumb).
+		if ( event.button > 0 || this.activePointer !== null ) return;
+		const point = this.pointerPosition( event, true );
 		if ( this.root.pointerDown( point.x, point.y ) ) {
 
 			event.preventDefault();
 			event.stopImmediatePropagation();
+			if ( this.root.isPressing ) {
+
+				this.activePointer = event.pointerId ?? -1;
+				// Keep receiving this pointer's up/cancel even outside the canvas.
+				try { this.canvas.setPointerCapture?.( event.pointerId ); } catch { /* pointer already gone */ }
+
+			}
 
 		}
 
 	};
 	private readonly pointerUp = (event: PointerEvent): void => {
 
-		if ( !this.canvas || !this.inputEnabled ) return;
+		if ( !this.canvas || !this.inputEnabled || !this.isActivePointer( event ) ) return;
+		this.activePointer = null;
 		this.notifyActivity();
-		const point = pointerPosition( this.canvas, event );
+		const point = this.pointerPosition( event, false );
 		if ( this.root.pointerUp( point.x, point.y ) ) {
 
 			event.preventDefault();
@@ -90,16 +112,22 @@ export class UIRuntime {
 		}
 
 	};
+	private readonly pointerCancel = (event: PointerEvent): void => {
+
+		if ( !this.canvas || !this.isActivePointer( event ) ) return;
+		this.activePointer = null;
+		// A cancelled gesture releases the button but never commits a press.
+		if ( this.root.pointerCancel() ) event.stopImmediatePropagation();
+
+	};
 	private readonly pointerMove = (event: PointerEvent): void => {
 
 		if ( !this.canvas || !this.inputEnabled ) return;
-		const point = pointerPosition( this.canvas, event );
-		if ( this.root.pointerMove( point.x, point.y ) ) {
-
-			event.preventDefault();
-			event.stopImmediatePropagation();
-
-		}
+		// Touch has no hover; mouse hover only matters when a node listens for it.
+		if ( !this.root.hasHoverHandlers || ( event.pointerType === 'touch' && this.activePointer === null ) ) return;
+		// Never swallowed: drags (joystick, camera pan) keep their moves over the HUD.
+		const point = this.pointerPosition( event, false );
+		this.root.pointerMove( point.x, point.y );
 
 	};
 	private readonly pointerLeave = (): void => {
@@ -177,7 +205,7 @@ export class UIRuntime {
 		if ( !this.canvas ) return;
 		this.canvas.addEventListener( 'pointerdown', this.pointerDown );
 		this.canvas.addEventListener( 'pointerup', this.pointerUp );
-		this.canvas.addEventListener( 'pointercancel', this.pointerUp );
+		this.canvas.addEventListener( 'pointercancel', this.pointerCancel );
 		this.canvas.addEventListener( 'pointermove', this.pointerMove );
 		this.canvas.addEventListener( 'pointerleave', this.pointerLeave );
 		if ( typeof window !== 'undefined' ) window.addEventListener( 'keydown', this.handleKeyDown );
@@ -200,13 +228,15 @@ export class UIRuntime {
 
 			this.canvas.removeEventListener( 'pointerdown', this.pointerDown );
 			this.canvas.removeEventListener( 'pointerup', this.pointerUp );
-			this.canvas.removeEventListener( 'pointercancel', this.pointerUp );
+			this.canvas.removeEventListener( 'pointercancel', this.pointerCancel );
 			this.canvas.removeEventListener( 'pointermove', this.pointerMove );
 			this.canvas.removeEventListener( 'pointerleave', this.pointerLeave );
 
 		}
 		if ( typeof window !== 'undefined' ) window.removeEventListener( 'keydown', this.handleKeyDown );
 		this.canvas = undefined;
+		this.canvasRect = undefined;
+		this.activePointer = null;
 
 	}
 
@@ -228,7 +258,11 @@ export class UIRuntime {
 	setInputEnabled(enabled: boolean): void {
 
 		this.inputEnabled = enabled;
-		if ( !enabled ) this.root.pointerMove( Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY );
+		if ( enabled ) return;
+		this.root.pointerMove( Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY );
+		// Its pointerup will be ignored while disabled: end the held press now.
+		this.activePointer = null;
+		this.root.pointerCancel();
 
 	}
 
@@ -243,6 +277,7 @@ export class UIRuntime {
 	private resize(viewport: UIViewport): void {
 
 		this.currentViewport = viewport;
+		this.canvasRect = undefined;
 		this.camera.left = -viewport.w / 2;
 		this.camera.right = viewport.w / 2;
 		this.camera.top = viewport.h / 2;

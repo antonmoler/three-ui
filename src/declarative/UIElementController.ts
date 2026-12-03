@@ -65,6 +65,10 @@ function anchor(value: UIAnchorValue | undefined): UIAnchorPoint {
 
 }
 
+// Scratch vector for resolvePosition(), which runs on every move tick and for
+// every attached element each frame.
+const _destination = new Vector3();
+
 function coordinate(value: UIPositionValue, size: number): number {
 
 	return typeof value === 'number' ? value : size * parseFloat( value ) / 100;
@@ -148,14 +152,22 @@ export class UIElementTimeline {
 
 		}
 		const step = this.steps[ this.index++ ]!;
-		const done = (): void => this.next( generation );
+		let advanced = false;
+		const done = (): void => {
+
+			if ( advanced ) return;
+			advanced = true;
+			this.next( generation );
+
+		};
 		switch ( step.type ) {
 
 			case 'show': this.element.show(); done(); break;
 			case 'hide': this.element.hide(); done(); break;
 			case 'position': this.element.setPosition( step.position ); done(); break;
 			case 'move': this.element.runMove( step.position, step.options, done ); break;
-			case 'animate': this.element.animate( step.name, { onComplete: done } ); break;
+			// An interrupted step (another animation on the node) still advances, so loops never stall.
+			case 'animate': this.element.animate( step.name, { onComplete: done, onInterrupt: done } ); break;
 			case 'wait': this.wait = gsap.delayedCall( step.duration, done ); break;
 			case 'call': step.callback(); done(); break;
 			case 'playShader': this.element.playShader( step.name ); done(); break;
@@ -235,9 +247,8 @@ export class UIElementController implements UIElement {
 		// coordinates every render and the element appears to jump to its target.
 		this.detach();
 		this.stopMotion();
-		const node = this.requireNode();
-		const startX = node.block.position.x;
-		const startY = node.block.position.y;
+		// From where it sits unanimated: an enter/exit scaling it meanwhile keeps its own offset on top.
+		const { x: startX, y: startY } = this.runtime.root.getRuntimePosition( this.id );
 		const progress = { value: 0 };
 		this.motion = gsap.to( progress, {
 			value: 1,
@@ -308,15 +319,9 @@ export class UIElementController implements UIElement {
 		const node = this.requireNode();
 		const parent = node.parent?.block;
 		const self = anchor( position.selfAnchor );
+		// Updates the parent chain too, so `parent` below needs no second pass.
 		node.block.updateWorldMatrix( true, false );
-		const originWorld = node.block.localToWorld( new Vector3() );
-		const selfWorld = node.block.localToWorld( new Vector3(
-			( self.x - 0.5 ) * node.size.w,
-			( 0.5 - self.y ) * node.size.h,
-			0,
-		) );
-		const selfOffset = selfWorld.sub( originWorld );
-		let destinationWorld: Vector3;
+		const destinationWorld = _destination;
 
 		if ( isTargetPosition( position ) ) {
 
@@ -324,7 +329,7 @@ export class UIElementController implements UIElement {
 			if ( !target ) throw new Error( `Unknown target UI node "${ position.target }"` );
 			const targetAnchor = anchor( position.targetAnchor ?? position.anchor );
 			target.block.updateWorldMatrix( true, false );
-			destinationWorld = target.block.localToWorld( new Vector3(
+			target.block.localToWorld( destinationWorld.set(
 				( targetAnchor.x - 0.5 ) * target.size.w,
 				( 0.5 - targetAnchor.y ) * target.size.h,
 				0,
@@ -339,23 +344,18 @@ export class UIElementController implements UIElement {
 				: this.runtime.viewport;
 			const localX = -frame.w / 2 + coordinate( position.x, frame.w );
 			const localY = frame.h / 2 - coordinate( position.y, frame.h );
-			if ( position.space === 'parent' && parent ) {
-
-				parent.updateWorldMatrix( true, false );
-				destinationWorld = parent.localToWorld( new Vector3( localX, localY, 0 ) );
-
-			} else destinationWorld = new Vector3( localX, localY, 0 );
+			destinationWorld.set( localX, localY, 0 );
+			if ( position.space === 'parent' && parent ) parent.localToWorld( destinationWorld );
 
 		}
 
-		destinationWorld.sub( selfOffset );
-		if ( parent ) {
-
-			parent.updateWorldMatrix( true, false );
-			return parent.worldToLocal( destinationWorld );
-
-		}
-		return destinationWorld;
+		// The node's base position (setRuntimePosition): its own scale and turn are left out, as they are
+		// an animation's, which keeps its offset on top (scaling about the transformOrigin included).
+		const local = parent ? parent.worldToLocal( destinationWorld ) : destinationWorld;
+		local.x -= ( self.x - 0.5 ) * node.size.w;
+		local.y -= ( 0.5 - self.y ) * node.size.h;
+		// Callers read the result immediately; it is a shared scratch vector.
+		return local;
 
 	}
 

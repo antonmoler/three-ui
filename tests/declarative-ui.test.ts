@@ -48,6 +48,8 @@ class AnimationSpy implements UIAnimationDriver {
 
 	}
 	stop(block: Block): void { this.stops.push( block ); }
+	rebases: UIAnimationContext[] = [];
+	rebase(context: UIAnimationContext): void { this.rebases.push( context ); }
 
 }
 
@@ -114,13 +116,15 @@ describe( 'declarative UI tree and layout', () => {
 		mounted.push( ui );
 		const viewport = { w: 390, h: 844, s: 1 };
 		await ui.mount( new Scene(), { viewport, animationDriver: animations } );
-		const stopsAfterMount = animations.stops.length;
+		// Resize no longer stops tweens; it rebases them onto the new layout.
+		const rebasesAfterMount = animations.rebases.length;
 
 		ui.resize( { ...viewport } );
-		expect( animations.stops ).toHaveLength( stopsAfterMount );
+		expect( animations.rebases ).toHaveLength( rebasesAfterMount );
 
 		ui.resize( { w: 844, h: 390, s: 1 } );
-		expect( animations.stops ).toHaveLength( stopsAfterMount + 1 );
+		expect( animations.rebases ).toHaveLength( rebasesAfterMount + 1 );
+		expect( animations.stops ).toHaveLength( 0 );
 
 	} );
 
