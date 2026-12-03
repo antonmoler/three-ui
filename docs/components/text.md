@@ -35,6 +35,7 @@ registerMSDFText({
 | `textStrokeColor` | `'#000000'` | Цвет outline |
 | `textStrokeExpand` | `3` | Запас поля под толстую обводку (texel атласа) |
 | `textBoxEdge` | `'cap'` | Выравнивать по капсу, а не по line box |
+| `textFit` | `'shrink'` | Ужать под бокс (длинный перевод, длинное слово) |
 | `backgroundColor`, `backgroundOpacity` | `'#000'`, `0.5` | Плашка под текстом; без `backgroundColor` её нет |
 
 ## Центр по капсу

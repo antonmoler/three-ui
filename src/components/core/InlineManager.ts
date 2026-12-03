@@ -65,6 +65,8 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 
 		declare lines?: LineList;
 		declare childrenInlines: InlineChild[];
+		/** Whether calculateHeight's last layout cut a word in two. */
+		lastBrokeWord?: boolean;
 
 		/** Compute children .inlines objects position, according to their pre-computed dimensions */
 		computeInlinesPosition(): void {
@@ -245,7 +247,8 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 			for ( let iterations = 1; iterations <= 10; iterations++ ) {
 
 				const textHeight = this.calculateHeight( fontMultiplier );
-				lastFits = textHeight <= INNER_HEIGHT;
+				// A word cut in two to fit does not fit: smaller still, till it is whole on a line.
+				lastFits = textHeight <= INNER_HEIGHT && !this.lastBrokeWord;
 
 				if ( !lastFits ) {
 
@@ -337,6 +340,9 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 
 					if ( shouldBreak ) {
 
+						// Not at a break: the glyph before it is not one, nor is this a forced one.
+						const before = inlines[ i - 1 ];
+						if ( before && !before.lineBreak && !inline.lineBreak ) lines.brokeWord = true;
 						lines.push( [ inline ] as unknown as Line );
 
 						inline.offsetX = xoffset;
@@ -456,6 +462,7 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 			} );
 
 			const lines = this.computeLines();
+			this.lastBrokeWord = lines.brokeWord === true;
 			return Math.abs( lines.height );
 		}
 

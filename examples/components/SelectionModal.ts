@@ -1,8 +1,8 @@
 import type { UIImage, UICustomShader, UINode } from '../../src/declarative/index.js';
-import cryingImage from '../../../../src/assets/images/compress/child_cry.webp';
-import homeworkImage from '../../../../src/assets/images/compress/make_homework.webp';
-import schoolImage from '../../../../src/assets/images/compress/skip_school.webp';
-import sportImage from '../../../../src/assets/images/compress/playing_sport.webp';
+import cryingImage from '../assets/images/compress/child_cry.webp';
+import homeworkImage from '../assets/images/compress/make_homework.webp';
+import schoolImage from '../assets/images/compress/skip_school.webp';
+import sportImage from '../assets/images/compress/playing_sport.webp';
 import { choiceEffects } from '../shaders/choiceEffects.js';
 
 const choices: readonly { id: string; image: UIImage; shader: UICustomShader }[] = [

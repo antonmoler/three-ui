@@ -29,7 +29,7 @@
 
 | Поле | Назначение |
 | --- | --- |
-| `backgroundColor`, `opacity` | Цвет и прозрачность фона/картинки. У `Text` `opacity` — прозрачность букв; фона нет, пока не задан `backgroundColor` |
+| `backgroundColor`, `opacity` | Цвет и прозрачность фона/картинки. `backgroundColor` без `opacity` рисуется непрозрачным. У `Text` `opacity` — прозрачность букв; фона нет, пока не задан `backgroundColor` |
 | `backgroundOpacity` | Прозрачность одного фона, умножается на `opacity` (и в анимациях `opacity`) |
 | `imageFit` | `stretch`, `contain` или `cover` |
 | `imageSlice`, `imageSliceScale` | 9-slice: отступы углов в пикселях картинки (`[top, right, bottom, left]` или одно число) и их масштаб (design px на пиксель картинки). Углы не тянутся, края тянутся в одну сторону, середина в обе |
@@ -49,6 +49,7 @@
 | `letterSpacing` | Межбуквенный интервал |
 | `textStrokeWidth`, `textStrokeColor` | MSDF-обводка текста |
 | `textStrokeExpand` | Запас поля для толстой обводки, в texel атласа (2–4): без него толстая обводка срезается плоско |
+| `textFit` | `none`, `shrink` (уменьшать, пока не влезет), `grow` (увеличивать, пока заполняет), `auto`. Слово, разорванное посреди, считается «не влезло» |
 | `textBoxEdge` | `line` (по умолчанию) или `cap`: `justifyContent` ставит по капсу, а не по line box — центрированный текст выглядит по центру |
 
 ```ts
@@ -68,5 +69,15 @@
     },
 }
 ```
+
+## Вне стиля
+
+`hitSlop` — свойство узла (как в React Native), не стиля: насколько за краями тап ещё попадает в узел, design px. Одно число или `{ top, right, bottom, left }`.
+
+```ts
+{ type: 'Button', id: 'close', hitSlop: 16, style: { width: 32, height: 32 } }
+```
+
+`opacity` у Panel — прозрачность её фона, детям она не передаётся.
 
 TypeScript показывает эти описания прямо в autocomplete: используй `UINode` для layout и props-типы для функций-компонентов.

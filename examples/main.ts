@@ -1,7 +1,7 @@
 import './style.css';
 
 import { Color, Scene } from 'three';
-import backgroundAudioUrl from '../../../src/assets/sounds/compress/background.ogg';
+import backgroundAudioUrl from './assets/sounds/compress/background.ogg';
 import { setupLighting } from './bootstrap/setupLighting.js';
 import { setupRenderer } from './bootstrap/setupRenderer.js';
 import { setupScene } from './bootstrap/setupScene.js';

@@ -160,6 +160,12 @@ export interface UIDeclarativeStyle {
 	 * baseline touches the bottom). Like CSS `text-box-edge: cap`.
 	 */
 	textBoxEdge?: 'line' | 'cap';
+	/**
+	 * Sizes the text to its box: `shrink` makes it smaller till it fits (never bigger than
+	 * `fontSize`), `grow` bigger till it fills it (never smaller), `auto` either way. Too wide
+	 * counts as well as too tall: a long word, a longer translation. Defaults to `none`.
+	 */
+	textFit?: 'none' | 'shrink' | 'grow' | 'auto';
 }
 
 /**
@@ -593,6 +599,12 @@ export interface UINode {
 	visible?: boolean;
 	/** Includes this node in arrow-key spatial navigation. Defaults to `false`. */
 	focusable?: boolean;
+	/**
+	 * How far past its edges a tap still hits it, design px: one number for every side, or each
+	 * side its own (as React Native's). Small buttons on a phone want 10–20. Where two overlap,
+	 * the one drawn on top wins.
+	 */
+	hitSlop?: number | { top?: number; right?: number; bottom?: number; left?: number };
 	/** While rendered, blocks pointer and keyboard interaction with nodes outside this subtree. */
 	modal?: boolean;
 	/** Global control that remains interactive while a modal is rendered. */

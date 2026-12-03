@@ -88,3 +88,50 @@ describe( 'textBoxEdge', () => {
 	} );
 
 } );
+
+describe( 'textFit', () => {
+
+	async function fitted(text: string, textFit: 'none' | 'shrink' | 'grow', width = 200) {
+
+		const ui = await mount( [ {
+			type: 'Text', id: 'label', text,
+			style: { width, height: 60, fontSize: 42, fontFamily: 'spacingFont', textFit },
+		} ] );
+		const block = ui.get( 'label' )!.block as unknown as { lines: { width: number }[]; children: { _fitFontSize?: number; isText?: boolean }[] };
+		const label = block.children.find( child => child.isText )!;
+		return { size: label._fitFontSize ?? 42, width: Math.max( ...block.lines.map( line => line.width ) ), lines: block.lines.length };
+
+	}
+
+	test( 'shrink: text too big for its box (a long word breaks over lines) gets smaller till it fits', async () => {
+
+		const loose = await fitted( 'WIDEWORDHERE', 'none' );
+		expect( loose.lines ).toBeGreaterThan( 1 );
+		const fit = await fitted( 'WIDEWORDHERE', 'shrink' );
+		expect( fit.size ).toBeLessThan( 42 );
+		expect( fit.lines ).toBe( 1 );
+		expect( fit.width ).toBeLessThanOrEqual( 200 );
+
+	} );
+
+	test( 'shrink lets words wrap at their spaces, keeping its size while they fit', async () => {
+
+		const ui = await mount( [ {
+			type: 'Text', id: 'label', text: 'AB CD',
+			style: { width: 80, height: 120, fontSize: 42, fontFamily: 'spacingFont', textFit: 'shrink' },
+		} ] );
+		const block = ui.get( 'label' )!.block as unknown as { lines: unknown[]; children: { _fitFontSize?: number; isText?: boolean }[] };
+		expect( block.lines.length ).toBe( 2 );
+		expect( block.children.find( child => child.isText )!._fitFontSize ?? 42 ).toBe( 42 );
+
+	} );
+
+	test( 'shrink leaves text that fits alone; grow fills the box', async () => {
+
+		expect( ( await fitted( 'OK', 'shrink' ) ).size ).toBe( 42 );
+		const grown = await fitted( 'OK', 'grow', 400 );
+		expect( grown.size ).toBeGreaterThan( 42 );
+
+	} );
+
+} );

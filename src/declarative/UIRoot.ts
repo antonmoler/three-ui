@@ -302,8 +302,10 @@ function sides(kind: 'margin' | 'padding', style: UIDeclarativeStyle, basis: UIV
 function blockOptions(style: UIDeclarativeStyle, basis: UIViewport, background?: number): Parameters<Block['set']>[0] {
 
 	const fontSize = resolve( style.fontSize, basis.w, basis.s ) ?? 24 * basis.s;
+	// A colour asked for is drawn: a Panel starts with no background at all.
 	const backgroundOpacity = background === 0 ? 0
-		: style.opacity !== undefined || background !== undefined ? ( style.opacity ?? 1 ) * ( background ?? 1 ) : undefined;
+		: style.opacity !== undefined || background !== undefined || style.backgroundColor !== undefined
+			? ( style.opacity ?? 1 ) * ( background ?? 1 ) : undefined;
 
 	return {
 		...( style.margin !== undefined ? { margin: resolve( style.margin, basis.h, basis.s ) } : {} ),
@@ -311,6 +313,7 @@ function blockOptions(style: UIDeclarativeStyle, basis: UIViewport, background?:
 		...sides( 'margin', style, basis ),
 		...sides( 'padding', style, basis ),
 		...( style.textBoxEdge !== undefined ? { textBoxEdge: style.textBoxEdge } : {} ),
+		...( style.textFit !== undefined ? { bestFit: style.textFit } : {} ),
 		...( style.imageSlice !== undefined ? {
 			backgroundSize: 'slice',
 			backgroundSlice: style.imageSlice,
@@ -1394,7 +1397,13 @@ export class UIRoot implements MountedUI {
 	private hit(node: InternalNode, x: number, y: number): boolean {
 
 		const local = node.block.worldToLocal( this.hitPoint.set( x, y, 0 ) );
-		return Math.abs( local.x ) <= node.size.w / 2 && Math.abs( local.y ) <= node.size.h / 2;
+		const slop = node.descriptor.hitSlop;
+		if ( slop === undefined ) return Math.abs( local.x ) <= node.size.w / 2 && Math.abs( local.y ) <= node.size.h / 2;
+		const s = this.viewport?.s ?? 1;
+		const side = ( value: number | undefined ) => ( value ?? 0 ) * s;
+		const edges = typeof slop === 'number' ? { top: slop, right: slop, bottom: slop, left: slop } : slop;
+		return local.x >= -node.size.w / 2 - side( edges.left ) && local.x <= node.size.w / 2 + side( edges.right )
+			&& local.y >= -node.size.h / 2 - side( edges.bottom ) && local.y <= node.size.h / 2 + side( edges.top );
 
 	}
 

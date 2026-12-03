@@ -1,7 +1,7 @@
 import type { UINode } from '../../src/declarative/index.js';
-import cryingImage from '../../../../src/assets/images/compress/child_crying.webp';
-import smokeFoundImage from '../../../../src/assets/images/compress/found_smoke.webp';
-import skipSchoolImage from '../../../../src/assets/images/compress/wants_skip_school.webp';
+import cryingImage from '../assets/images/compress/child_crying.webp';
+import smokeFoundImage from '../assets/images/compress/found_smoke.webp';
+import skipSchoolImage from '../assets/images/compress/wants_skip_school.webp';
 
 const variants = [ 'wants-skip-school', 'crying', 'smoke-found' ] as const;
 

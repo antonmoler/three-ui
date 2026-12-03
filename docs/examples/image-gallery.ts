@@ -1,9 +1,9 @@
 import type { UIDeclarativeStyle, UINode } from '@three/ui/declarative';
-import characterImage from '../../../../src/assets/images/compress/Charracter.png';
-import ctaImage from '../../../../src/assets/images/compress/download_now.webp';
-import logoImage from '../../../../src/assets/images/compress/logo.webp';
-import mutedImage from '../../../../src/assets/images/compress/muted.webp';
-import unmutedImage from '../../../../src/assets/images/compress/unmuted.webp';
+import characterImage from '../../examples/assets/images/compress/Charracter.png';
+import ctaImage from '../../examples/assets/images/compress/download_now.webp';
+import logoImage from '../../examples/assets/images/compress/logo.webp';
+import mutedImage from '../../examples/assets/images/compress/muted.webp';
+import unmutedImage from '../../examples/assets/images/compress/unmuted.webp';
 import { mountDescriptorDemo } from './runtime.js';
 
 const card = (title: string, imageNode: UINode): UINode => ( {

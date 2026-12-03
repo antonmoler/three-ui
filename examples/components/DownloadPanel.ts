@@ -1,6 +1,6 @@
 import type { UINode } from '../../src/declarative/index.js';
-import buttonImage from '../../../../src/assets/images/compress/download_now.webp';
-import panelImage from '../../../../src/assets/images/compress/pupup_progress.webp';
+import buttonImage from '../assets/images/compress/download_now.webp';
+import panelImage from '../assets/images/compress/pupup_progress.webp';
 
 /** One complete CTA component: animated plaque plus its Play Now button. */
 export function DownloadPanel(): UINode {

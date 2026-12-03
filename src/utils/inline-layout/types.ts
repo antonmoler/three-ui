@@ -38,4 +38,6 @@ export interface LineList extends Array<Line> {
 	height: number;
 	width: number;
 	interLine: number;
+	/** A word too long for a line was cut in two (not at a space or break character). */
+	brokeWord?: boolean;
 }

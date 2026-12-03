@@ -1,6 +1,6 @@
 import type { UINode } from '../../src/declarative/index.js';
-import soundOffImage from '../../../../src/assets/images/compress/muted.webp';
-import soundOnImage from '../../../../src/assets/images/compress/unmuted.webp';
+import soundOffImage from '../assets/images/compress/muted.webp';
+import soundOnImage from '../assets/images/compress/unmuted.webp';
 
 /** Bottom-right sound button with both WebP states preloaded. */
 export function MuteButton(): UINode {

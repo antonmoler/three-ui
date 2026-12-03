@@ -1,5 +1,5 @@
 import type { UINode } from '../../src/declarative/index.js';
-import randomizeButtonImage from '../../../../src/assets/images/compress/next.webp';
+import randomizeButtonImage from '../assets/images/compress/next.webp';
 
 /** Horizontal and vertical examples of the built-in progress shader. */
 export function ProgressBars(): UINode {

@@ -1,5 +1,5 @@
 import type { UINode } from '../../src/declarative/index.js';
-import buttonImage from '../../../../src/assets/images/compress/download_now.webp';
+import buttonImage from '../assets/images/compress/download_now.webp';
 
 /** Fixed demo button: mesh scale uses GSAP, while its shine owns local GLSL time. */
 export function HoverShaderButton(): UINode {

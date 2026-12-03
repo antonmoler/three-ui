@@ -60,3 +60,19 @@ describe( 'Text background', () => {
 	} );
 
 } );
+
+describe( 'Panel background', () => {
+
+	test( 'a backgroundColor with no opacity is drawn, fully', async () => {
+
+		const ui = defineUI( {
+			type: 'Panel', style: { width: '100%', height: '100%' },
+			children: [ { type: 'Panel', id: 'box', style: { width: 100, height: 100, backgroundColor: '#ffffff' } } ],
+		} );
+		await ui.root.mount( ui.scene, { viewport: { w: 1000, h: 1000, s: 1 } } );
+		expect( ui.get( 'box' )!.block.getBackgroundOpacity() ).toBe( 1 );
+		ui.dispose();
+
+	} );
+
+} );
