@@ -244,9 +244,9 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 
 			} else {
 
-				this.backgroundUniforms.u_color.value = ( this as unknown as { backgroundColor?: Color } ).backgroundColor || Defaults.backgroundWhiteColor;
+				this.backgroundUniforms.u_color.value = this.backgroundColor || Defaults.backgroundWhiteColor;
 
-				const bgOpacity = ( this as unknown as { backgroundOpacity?: number } ).backgroundOpacity;
+				const bgOpacity = this.backgroundOpacity;
 				this.backgroundUniforms.u_opacity.value = ( !bgOpacity && bgOpacity !== 0 ) ?
 					Defaults.backgroundOpaqueOpacity :
 					bgOpacity;
@@ -549,7 +549,7 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 		updateClippingPlanes(value?: Plane[]): void {
 
 			// The common case — nothing above hides its overflow — allocates nothing
-			if ( value === undefined && !hasClippingAncestor( this as unknown as MeshUIComponentInstance ) ) {
+			if ( value === undefined && !hasClippingAncestor( this ) ) {
 
 				if ( this.clippingPlanes && this.clippingPlanes.length === 0 ) return;
 				value = [];

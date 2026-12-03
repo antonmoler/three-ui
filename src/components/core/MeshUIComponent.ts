@@ -259,6 +259,33 @@ function sameValue(current: unknown, next: unknown): boolean {
 
 }
 
+/** Whether an object is a three-ui component (Block, Text, InlineBlock…). */
+export function isUIComponent(object: Object3D | null | undefined): object is MeshUIComponentInstance {
+
+	return ( object as { isUI?: unknown } | null | undefined )?.isUI === true;
+
+}
+
+/** The UI components among `children`, and only those `flag` marks, if given. */
+function uiChildren(children: readonly Object3D[], flag?: 'isBoxComponent' | 'isInline' | 'isText'): MeshUIComponentInstance[] {
+
+	const out: MeshUIComponentInstance[] = [];
+	for ( const child of children ) if ( isUIComponent( child ) && ( !flag || child[ flag ] ) ) out.push( child );
+	return out;
+
+}
+
+/**
+ * A component as the whole its final class makes of it: the mixins composed on top of this one
+ * (BoxComponent, InlineManager, MaterialManager…) and the update hooks UpdateManager calls are
+ * not in this mixin's own type. The one place that says so.
+ */
+function asInstance(component: object): MeshUIComponentInstance & UpdatableComponent {
+
+	return component as unknown as MeshUIComponentInstance & UpdatableComponent;
+
+}
+
 export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Base: TBase): TBase & Constructor<MeshUIComponentInstance> {
 
 	// Not `implements MeshUIComponentInstance` — that interface carries
@@ -289,6 +316,26 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		declare isInline?: boolean;
 		declare isText?: boolean;
 		declare isInlineBlock?: boolean;
+
+		/** The options the getters below read (set by set(), unknown keys and all). */
+		declare backgroundOpacity?: MeshUIOptions[ 'backgroundOpacity' ];
+		declare backgroundColor?: MeshUIOptions[ 'backgroundColor' ];
+		declare backgroundTexture?: MeshUIOptions[ 'backgroundTexture' ];
+		declare backgroundUV?: MeshUIOptions[ 'backgroundUV' ];
+		declare backgroundShader?: MeshUIOptions[ 'backgroundShader' ];
+		declare alignContent?: MeshUIOptions[ 'alignContent' ];
+		declare alignItems?: MeshUIOptions[ 'alignItems' ];
+		declare contentDirection?: MeshUIOptions[ 'contentDirection' ];
+		declare gap?: MeshUIOptions[ 'gap' ];
+		declare flexWrap?: MeshUIOptions[ 'flexWrap' ];
+		declare justifyContent?: MeshUIOptions[ 'justifyContent' ];
+		declare interLine?: MeshUIOptions[ 'interLine' ];
+		declare offset?: MeshUIOptions[ 'offset' ];
+		declare backgroundSize?: MeshUIOptions[ 'backgroundSize' ];
+		declare hiddenOverflow?: MeshUIOptions[ 'hiddenOverflow' ];
+		declare bestFit?: MeshUIOptions[ 'bestFit' ];
+		declare fontFamily?: MeshUIOptions[ 'fontFamily' ];
+		declare fontTexture?: MeshUIOptions[ 'fontTexture' ];
 
 		/** The fontFamily / fontTexture last passed to set(): loaded once, not on every set(). */
 		declare _fontFamilySource?: string | FontJSON;
@@ -366,11 +413,11 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			if ( !this.parentUI ) {
 
-				return this as unknown as MeshUIComponentInstance;
+				return asInstance( this );
 
 			}
 
-			return ( this.parent as unknown as MeshUIComponentInstance ).getHighestParent();
+			return this.parentUI.getHighestParent();
 
 
 		}
@@ -385,7 +432,7 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			if ( self[ propName ] === undefined && this.parentUI ) {
 
-				return ( this.parent as unknown as MeshUIComponentInstance )._getProperty( propName );
+				return this.parentUI._getProperty( propName );
 
 			} else if ( self[ propName ] !== undefined ) {
 
@@ -421,9 +468,10 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			// own or inherited; the default texture when no ancestor has one yet (DEFAULTS has
 			// no `fontTexture` key, so a plain _getProperty lookup ended on undefined)
-			for ( let node: MeshUIComponentInstance | null = this as unknown as MeshUIComponentInstance; node; node = node.parentUI ) {
+			for ( let node: MeshUIComponentInstance | null = asInstance( this ); node; node = node.parentUI ) {
 
-				const texture = ( node as unknown as { fontTexture?: Texture } ).fontTexture;
+				// Loaded by then (set() hands a URL to FontLibrary, which sets the Texture).
+				const texture = node.fontTexture as Texture | undefined;
 				if ( texture !== undefined ) return texture;
 
 			}
@@ -513,9 +561,9 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		 */
 		getFontPXRange(): number {
 
-			for ( let node: MeshUIComponentInstance | null = this as unknown as MeshUIComponentInstance; node; node = node.parentUI ? node.parent as unknown as MeshUIComponentInstance : null ) {
+			for ( let node: MeshUIComponentInstance | null = asInstance( this ); node; node = node.parentUI ) {
 
-				const own = ( node as unknown as Record<string, unknown> ).fontPXRange;
+				const own = node.fontPXRange;
 				if ( own !== undefined ) return own as number;
 
 			}
@@ -592,33 +640,32 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 		getBackgroundOpacity(): number {
 
-			const self = this as unknown as { backgroundOpacity?: number };
-			return ( !self.backgroundOpacity && self.backgroundOpacity !== 0 ) ?
-				DEFAULTS.backgroundOpacity : self.backgroundOpacity;
+			return ( !this.backgroundOpacity && this.backgroundOpacity !== 0 ) ?
+				DEFAULTS.backgroundOpacity : this.backgroundOpacity;
 
 		}
 
 		getBackgroundColor(): Color {
 
-			return ( this as unknown as { backgroundColor?: Color } ).backgroundColor || DEFAULTS.backgroundColor;
+			return this.backgroundColor || DEFAULTS.backgroundColor;
 
 		}
 
 		getBackgroundTexture(): Texture {
 
-			return ( this as unknown as { backgroundTexture?: Texture } ).backgroundTexture || DEFAULTS.getDefaultTexture();
+			return this.backgroundTexture || DEFAULTS.getDefaultTexture();
 
 		}
 
 		getBackgroundUV(): readonly [number, number, number, number] {
 
-			return ( this as unknown as { backgroundUV?: readonly [number, number, number, number] } ).backgroundUV ?? [ 0, 0, 1, 1 ];
+			return this.backgroundUV ?? [ 0, 0, 1, 1 ];
 
 		}
 
 		getBackgroundShader(): BackgroundShaderStack | undefined {
 
-			return ( this as unknown as { backgroundShader?: BackgroundShaderStack } ).backgroundShader;
+			return this.backgroundShader;
 
 		}
 
@@ -627,73 +674,67 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		 */
 		getAlignContent(): string {
 
-			return ( this as unknown as { alignContent?: string } ).alignContent || ( DEFAULTS as unknown as { alignContent?: string } ).alignContent || '';
+			return this.alignContent || ( DEFAULTS as unknown as { alignContent?: string } ).alignContent || '';
 
 		}
 
 		getAlignItems(): string {
 
-			return ( this as unknown as { alignItems?: string } ).alignItems || DEFAULTS.alignItems;
+			return this.alignItems || DEFAULTS.alignItems;
 
 		}
 
 		getContentDirection(): string {
 
-			return ( this as unknown as { contentDirection?: string } ).contentDirection || DEFAULTS.contentDirection;
+			return this.contentDirection || DEFAULTS.contentDirection;
 
 		}
 
 		getGap(): number {
 
-			const self = this as unknown as { gap?: number };
-			return self.gap || 0;
+			return this.gap || 0;
 
 		}
 
 		getFlexWrap(): string {
 
-			return ( this as unknown as { flexWrap?: string } ).flexWrap || 'nowrap';
+			return this.flexWrap || 'nowrap';
 
 		}
 
 		getJustifyContent(): string {
 
-			return ( this as unknown as { justifyContent?: string } ).justifyContent || DEFAULTS.justifyContent;
+			return this.justifyContent || DEFAULTS.justifyContent;
 
 		}
 
 		getInterLine(): number {
 
-			const self = this as unknown as { interLine?: number };
-			return ( self.interLine === undefined ) ? DEFAULTS.interLine : self.interLine;
+			return ( this.interLine === undefined ) ? DEFAULTS.interLine : this.interLine;
 
 		}
 
 		getOffset(): number {
 
-			const self = this as unknown as { offset?: number };
-			return ( self.offset === undefined ) ? DEFAULTS.offset : self.offset;
+			return ( this.offset === undefined ) ? DEFAULTS.offset : this.offset;
 
 		}
 
 		getBackgroundSize(): string {
 
-			const self = this as unknown as { backgroundSize?: string };
-			return ( self.backgroundSize === undefined ) ? DEFAULTS.backgroundSize : self.backgroundSize;
+			return ( this.backgroundSize === undefined ) ? DEFAULTS.backgroundSize : this.backgroundSize;
 
 		}
 
 		getHiddenOverflow(): boolean {
 
-			const self = this as unknown as { hiddenOverflow?: boolean };
-			return ( self.hiddenOverflow === undefined ) ? DEFAULTS.hiddenOverflow : self.hiddenOverflow;
+			return ( this.hiddenOverflow === undefined ) ? DEFAULTS.hiddenOverflow : this.hiddenOverflow;
 
 		}
 
 		getBestFit(): string {
 
-			const self = this as unknown as { bestFit?: string };
-			return ( self.bestFit === undefined ) ? DEFAULTS.bestFit : self.bestFit;
+			return ( this.bestFit === undefined ) ? DEFAULTS.bestFit : this.bestFit;
 
 		}
 
@@ -708,16 +749,16 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		_rebuildChildrenLists(): void {
 
 			// Stores all children that are ui
-			this.childrenUIs = this.children.filter( ( child ) => ( child as unknown as MeshUIComponentInstance ).isUI ) as unknown as MeshUIComponentInstance[];
+			this.childrenUIs = uiChildren( this.children );
 
 			// Stores all children that are box
-			this.childrenBoxes = this.children.filter( ( child ) => ( child as unknown as MeshUIComponentInstance ).isBoxComponent ) as unknown as MeshUIComponentInstance[];
+			this.childrenBoxes = uiChildren( this.children, 'isBoxComponent' );
 
 			// Stores all children that are inline
-			this.childrenInlines = this.children.filter( ( child ) => ( child as unknown as MeshUIComponentInstance ).isInline ) as unknown as MeshUIComponentInstance[];
+			this.childrenInlines = uiChildren( this.children, 'isInline' );
 
 			// Stores all children that are text
-			this.childrenTexts = this.children.filter( ( child ) => ( child as unknown as MeshUIComponentInstance ).isText ) as unknown as MeshUIComponentInstance[];
+			this.childrenTexts = uiChildren( this.children, 'isText' );
 		}
 
 		/**
@@ -726,9 +767,9 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		 */
 		_rebuildParentUI = (event?: { type: string }): void => {
 
-			const parent = this.parent as unknown as MeshUIComponentInstance | null;
-			const updatable = this as unknown as UpdatableComponent;
-			if ( parent && parent.isUI ) {
+			const parent = this.parent;
+			const updatable = asInstance( this );
+			if ( isUIComponent( parent ) ) {
 
 				this.parentUI = parent;
 				// reached through its parent's traversal from now on
@@ -753,9 +794,9 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		override add(...objects: Object3D[]): this {
 
 			// The parent positions its UI children (and may be sized by them)
-			if ( objects.some( object => ( object as unknown as MeshUIComponentInstance ).isUI ) ) {
+			if ( objects.some( isUIComponent ) ) {
 
-				UpdateManager.requestLayoutChain( this as unknown as UpdatableComponent );
+				UpdateManager.requestLayoutChain( asInstance( this ) );
 
 			}
 
@@ -774,9 +815,9 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		override remove(...objects: Object3D[]): this {
 
 			// The remaining UI children get repositioned
-			if ( objects.some( object => ( object as unknown as MeshUIComponentInstance ).isUI ) ) {
+			if ( objects.some( isUIComponent ) ) {
 
-				UpdateManager.requestLayoutChain( this as unknown as UpdatableComponent );
+				UpdateManager.requestLayoutChain( asInstance( this ) );
 
 			}
 
@@ -792,7 +833,7 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 		update(updateParsing?: boolean, updateLayout?: boolean, updateInner?: boolean): void {
 
-			UpdateManager.requestUpdate( this as unknown as UpdatableComponent, updateParsing, updateLayout, updateInner );
+			UpdateManager.requestUpdate( asInstance( this ), updateParsing, updateLayout, updateInner );
 
 		}
 
@@ -807,20 +848,19 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 		 */
 		_updateFontFamily(font: string | FontJSON): void {
 
-			( this as unknown as { fontFamily: string | FontJSON } ).fontFamily = font;
+			this.fontFamily = font;
 
 			// every text below measures with it; the ancestors may be sized by those texts
 			this.update( true, true, false );
-			if ( this.parentUI ) UpdateManager.requestLayoutChain( this.parentUI as unknown as UpdatableComponent );
+			if ( this.parentUI ) UpdateManager.requestLayoutChain( asInstance( this.parentUI ) );
 
 		}
 
 		/** @private - "package protected" */
 		_updateFontTexture(texture: Texture): void {
 
-			const self = this as unknown as { fontTexture?: Texture };
-			if ( self.fontTexture === texture ) return;
-			self.fontTexture = texture;
+			if ( this.fontTexture === texture ) return;
+			this.fontTexture = texture;
 
 			// Glyph sizes don't depend on the atlas: only the texts below need it, as
 			// their material's texture, and to build their mesh when they waited for it.
@@ -844,7 +884,7 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			// Register to the update manager, so that it knows when to update
 
-			UpdateManager.register( this as unknown as UpdatableComponent );
+			UpdateManager.register( asInstance( this ) );
 
 			// Abort if no option passed
 
@@ -958,7 +998,8 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 					case 'backgroundShader':
 						ownInnerNeedsUpdate = true;
 						self[ prop ] = value;
-						( this as unknown as { rebuildBackgroundMaterial?: () => void } ).rebuildBackgroundMaterial?.();
+						// MaterialManager's, when it is mixed in.
+						( asInstance( this ) as { rebuildBackgroundMaterial?: () => void } ).rebuildBackgroundMaterial?.();
 						break;
 
 					case 'hiddenOverflow':
@@ -974,14 +1015,14 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 			if ( options.fontFamily && options.fontFamily !== this._fontFamilySource ) {
 
 				this._fontFamilySource = options.fontFamily;
-				FontLibrary.setFontFamily( this as unknown as Parameters<typeof FontLibrary.setFontFamily>[ 0 ], options.fontFamily );
+				FontLibrary.setFontFamily( asInstance( this ), options.fontFamily );
 
 			}
 
 			if ( options.fontTexture && options.fontTexture !== this._fontTextureSource ) {
 
 				this._fontTextureSource = options.fontTexture;
-				FontLibrary.setFontTexture( this as unknown as Parameters<typeof FontLibrary.setFontTexture>[ 0 ], options.fontTexture );
+				FontLibrary.setFontTexture( asInstance( this ), options.fontTexture );
 
 			}
 
@@ -992,12 +1033,12 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			// Call component update
 
-			const updatable = this as unknown as UpdatableComponent;
+			const updatable = asInstance( this );
 			UpdateManager.requestUpdate( updatable, parsingNeedsUpdate, layoutNeedsUpdate, innerNeedsUpdate );
 			if ( ownLayoutNeedsUpdate || ownInnerNeedsUpdate ) UpdateManager.request( updatable, false, ownLayoutNeedsUpdate, ownInnerNeedsUpdate, true );
 
 			// the ancestors are positioned around (and may be sized by) this one
-			if ( layoutChanged && this.parentUI ) UpdateManager.requestLayoutChain( this.parentUI as unknown as UpdatableComponent );
+			if ( layoutChanged && this.parentUI ) UpdateManager.requestLayoutChain( asInstance( this.parentUI ) );
 
 		}
 
@@ -1043,8 +1084,8 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 			this.traverse( ( obj ) => {
 
-				UpdateManager.disposeOf( obj as unknown as UpdatableComponent );
-				if ( ( obj as unknown as MeshUIComponentInstance ).isUI ) FontLibrary.forget( obj as unknown as Parameters<typeof FontLibrary.forget>[ 0 ] );
+				UpdateManager.disposeOf( asInstance( obj ) );
+				if ( isUIComponent( obj ) ) FontLibrary.forget( obj );
 
 				const disposable = obj as unknown as { material?: Material | Material[]; geometry?: BufferGeometry };
 				if ( Array.isArray( disposable.material ) ) disposable.material.forEach( material => material.dispose() );

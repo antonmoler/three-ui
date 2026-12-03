@@ -58,12 +58,7 @@ export default class Block extends BlockBase {
 		// This is for hiddenOverflow to work
 		this.frame.onBeforeRender = () => {
 
-			const clippable = this as unknown as { updateClippingPlanes?: () => void };
-			if ( clippable.updateClippingPlanes ) {
-
-				clippable.updateClippingPlanes();
-
-			}
+			this.updateClippingPlanes();
 
 		};
 
@@ -91,7 +86,7 @@ export default class Block extends BlockBase {
 
 			this.childrenTexts.forEach( child => {
 
-				( child as unknown as { _fitFontSize?: number } )._fitFontSize = undefined;
+				child._fitFontSize = undefined;
 
 			} );
 		}

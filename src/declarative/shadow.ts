@@ -1,4 +1,5 @@
-import { Color, Mesh, PlaneGeometry, ShaderMaterial, Vector2, type Object3D, type Plane } from 'three';
+import { Color, Mesh, PlaneGeometry, ShaderMaterial, Vector2 } from 'three';
+import type Block from '../components/Block.js';
 
 /** What a node's shadow (or glow) is, resolved to world units. */
 export interface ShadowSpec {
@@ -62,7 +63,7 @@ export class UIShadow extends Mesh<PlaneGeometry, ShaderMaterial> {
 	/** Its node's groupOpacity, from the root down (set by UIRoot before each render). */
 	groupOpacity = 1;
 
-	constructor(private readonly owner: Object3D) {
+	constructor(private readonly owner: Block) {
 
 		super( geometry, undefined );
 		this.material = new ShaderMaterial( {
@@ -75,10 +76,10 @@ export class UIShadow extends Mesh<PlaneGeometry, ShaderMaterial> {
 		// Fades with its node: an opacity style or tween sets the block's fontOpacity either way.
 		this.onBeforeRender = () => {
 
-			const owner = this.owner as unknown as { fontOpacity?: number; clippingPlanes?: Plane[]; updateClippingPlanes?(): void };
+			const owner = this.owner;
 			this.uniforms.u_opacity.value = this.baseOpacity * ( owner.fontOpacity ?? 1 ) * this.groupOpacity;
 			// Cut off with its node by an overflow: 'hidden' above (drawn before it: its planes now).
-			owner.updateClippingPlanes?.();
+			owner.updateClippingPlanes();
 			this.material.clippingPlanes = owner.clippingPlanes?.length ? owner.clippingPlanes : null;
 
 		};

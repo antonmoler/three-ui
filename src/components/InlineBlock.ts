@@ -55,12 +55,7 @@ export default class InlineBlock extends InlineBlockBase {
 		// This is for hiddenOverflow to work
 		this.frame.onBeforeRender = () => {
 
-			const clippable = this as unknown as { updateClippingPlanes?: () => void };
-			if ( clippable.updateClippingPlanes ) {
-
-				clippable.updateClippingPlanes();
-
-			}
+			this.updateClippingPlanes();
 
 		};
 
