@@ -38,6 +38,28 @@ registerMSDFText({
 | `textFit` | `'shrink'` | Ужать под бокс (длинный перевод, длинное слово) |
 | `backgroundColor`, `backgroundOpacity` | `'#000'`, `0.5` | Плашка под текстом; без `backgroundColor` её нет |
 
+## Размер по содержимому
+
+Text без `width`/`height` берёт размер своих строк плюс padding: ширина самой длинной строки (переносов нет, кроме `\n`), высота строк. С `maxWidth` или заданной шириной текст переносится по словам и растёт вниз. Размер пересчитывается при `setText` и смене `fontSize`.
+
+```ts
+// Плашка ровно под надпись.
+{ type: 'Text', text: '+250 coins', style: { fontFamily: 'hud', fontSize: 20, padding: 10, backgroundColor: '#ffcf70', borderRadius: 12 } }
+
+// Подсказка: не шире 260, дальше переносится.
+{ type: 'Text', text: hint, style: { fontFamily: 'hud', fontSize: 18, maxWidth: 260 } }
+```
+
+Внутри контейнера с `alignItems: 'stretch'` Text без ширины растянется на его ширину: заверните его или задайте другое выравнивание.
+
+## Ужать под бокс
+
+`textFit: 'shrink'` уменьшает шрифт, пока текст не влезет в свой бокс (длинный перевод, длинное слово): разрыв слова посреди считается «не влезло». `'grow'` увеличивает до заполнения, `'auto'` — в обе стороны. Нужен заданный размер бокса.
+
+```ts
+{ type: 'Text', text: t('collect_all_stars'), style: { width: 240, height: 60, fontSize: 26, textFit: 'shrink' } }
+```
+
 ## Центр по капсу
 
 У большинства шрифтов над заглавными больше места, чем под baseline, поэтому текст, отцентрованный по line box, выглядит ниже центра. `textBoxEdge: 'cap'` ставит по `justifyContent` сами заглавные (метрики берутся из `H` шрифта): при `center` их середина в центре, при `flex-start` верх капса касается верха, при `flex-end` baseline — низа. Как CSS `text-box-edge: cap`.

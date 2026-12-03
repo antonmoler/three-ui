@@ -1,4 +1,5 @@
 import type { UIDeclarativeStyle, UINode } from '@three/ui/declarative';
+import frameImage from '../../examples/assets/images/compress/panel-frame.png';
 import { mountDescriptorDemo } from './runtime.js';
 
 const label = (text: string): UINode => ( {
@@ -15,7 +16,7 @@ const label = (text: string): UINode => ( {
 	},
 } );
 
-const card = (title: string, sampleStyle: UIDeclarativeStyle, children?: UINode[]): UINode => ( {
+const card = (title: string, sampleStyle: UIDeclarativeStyle, children?: UINode[], sample: Partial<UINode> = {}): UINode => ( {
 	type: 'Panel',
 	style: {
 		width: '100%',
@@ -32,6 +33,7 @@ const card = (title: string, sampleStyle: UIDeclarativeStyle, children?: UINode[
 		label( title ),
 		{
 			type: 'Panel',
+			...sample,
 			style: sampleStyle,
 			children,
 		},
@@ -55,6 +57,24 @@ const layout: UINode = {
 					'Padding + child',
 					{ width: '76%', height: 72, padding: 10, backgroundColor: '#34313f', opacity: 1, borderRadius: 16, alignItems: 'stretch' },
 					[ { type: 'Panel', style: { width: '100%', height: '100%', backgroundColor: '#f69ddc', opacity: 1, borderRadius: 9 } } ],
+				),
+				card(
+					'Shadow / glow',
+					{ width: '92%', height: 64, flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'center', opacity: 0 },
+					[
+						// A soft drop shadow: offset down, dark.
+						{ type: 'Panel', style: { width: 68, height: 40, backgroundColor: '#f2f2f7', opacity: 1, borderRadius: 12, shadowColor: '#000000', shadowOpacity: 0.7, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } } },
+						// A glow: no offset, a bright colour, a little spread.
+						{ type: 'Panel', style: { width: 68, height: 40, backgroundColor: '#ffe66b', opacity: 1, borderRadius: 12, shadowColor: '#ffe66b', shadowOpacity: 0.8, shadowRadius: 14, shadowSpread: 2 } },
+					],
+				),
+				// One 96 × 96 image, its 24 px corners kept as drawn, the rest stretched.
+				card( '9-slice (imageSlice)', { width: '84%', height: 56, imageSlice: 24, imageSliceScale: 0.6 }, undefined, { type: 'Image', image: frameImage } ),
+				card(
+					'overflow: hidden',
+					{ width: '76%', height: 60, overflow: 'hidden', justifyContent: 'center', alignItems: 'center', backgroundColor: '#17171e', opacity: 1, borderRadius: 12 },
+					// A circle twice its height: cut off at its edges.
+					[ { type: 'Panel', style: { width: 120, height: 120, backgroundColor: '#62d6ff', opacity: 1, borderRadius: 60 } } ],
 				),
 			],
 		},

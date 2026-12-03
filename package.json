@@ -44,8 +44,9 @@
     "preview": "bunx --bun vite preview",
     "test": "bun test tests",
     "typecheck": "bunx tsc --noEmit -p tsconfig.json",
+    "typecheck:docs": "bunx tsc --noEmit -p tsconfig.docs.json",
     "check:dist": "bun scripts/check-dist.ts",
-    "prepublishOnly": "bun run typecheck && bun test tests && bun run build:lib && bun run check:dist"
+    "prepublishOnly": "bun run typecheck && bun run typecheck:docs && bun test tests && bun run build:lib && bun run check:dist"
   },
   "exports": {
     ".": {

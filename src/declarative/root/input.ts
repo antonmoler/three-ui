@@ -5,7 +5,7 @@
 import { Vector3 } from 'three';
 import { paddingOf } from '../../utils/block-layout/Edges.js';
 import type {
-	MountedUI, UIAnimationContext, UIAnimationDriver, UIElement, UIInteractionEvent, UIKey, UIKeyboardEvent, UIViewport,
+	UIAnimationContext, UIEventController, UIAnimationDriver, UIElement, UIInteractionEvent, UIKey, UIKeyboardEvent, UIViewport,
 } from '../types.js';
 import {
 	animationSeconds, compareStack, hasPointerEvents, isArrowKey, nowSeconds, PRESS_SETTLE_GRACE, setPressVisual,
@@ -15,7 +15,7 @@ import {
 /** What input reads of its UIRoot. */
 export interface UIInputHost {
 	/** The UI handed to event handlers. */
-	readonly ui: MountedUI;
+	readonly ui: UIEventController;
 	readonly nodes: readonly InternalNode[];
 	readonly disabledNodes: ReadonlySet<InternalNode>;
 	readonly root: InternalNode | undefined;

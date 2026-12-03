@@ -20,7 +20,7 @@ const layout: UINode = {
 				padding: 22,
 				gap: 14,
 				flexDirection: 'column',
-				alignItems: 'stretch',
+				alignItems: 'flex-start',
 				backgroundColor: '#202127',
 				opacity: 0.96,
 				borderRadius: 24,

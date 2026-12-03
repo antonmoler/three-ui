@@ -452,6 +452,24 @@ export interface UIEventController {
 	playEffect(id: string): void;
 	/** Stops a dynamic effect and optionally clears its active visuals. */
 	stopEffect(id: string, clear?: boolean): void;
+	/** Shows a node and plays its `enter` animation. */
+	show(id: string): void;
+	/** Plays a node's `exit` animation, then stops rendering it. */
+	hide(id: string): void;
+	/** Plays a node's named animation; `false` when it has none by that name. */
+	animate(id: string, name: UIAnimationPhase, options?: UIAnimationPlaybackOptions): boolean;
+	/** Replaces a Text's content: plain, or in styled spans. */
+	setText(id: string, text: UIText): void;
+	/** Replaces a node's image: a URL, a Texture or an atlas region. */
+	setImage(id: string, image: UIImage): void;
+	/** Switches to one of a node's preloaded image variants. */
+	setVariant(id: string, variant: string): void;
+	/** Merges a patch into a node's style and lays its parent's subtree out again. */
+	setStyle(id: string, patch: Partial<UINode['style']>): void;
+	/** Restarts a named shader on one node. */
+	playShader(id: string, name: string): void;
+	/** Stops and resets a named shader on one node. */
+	stopShader(id: string, name: string): void;
 }
 
 /** Information passed to interaction callbacks declared inside a component. */

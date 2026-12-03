@@ -1,5 +1,5 @@
 import { WebGLRenderer } from 'three';
-import { defineUI, type UINode } from '@three/ui/declarative';
+import { defineUI, type UINode, type UIRuntime } from '@three/ui/declarative';
 import { registerMSDFText } from '@three/ui/declarative/msdf';
 import { createDemoThreeScene } from './shared/threeScene.js';
 import { createManagedAnimationLoop } from './shared/managedAnimationLoop.js';
@@ -11,8 +11,11 @@ registerMSDFText( {
 	},
 } );
 
-/** Mounts one documentation descriptor into an isolated preview page. */
-export async function mountDescriptorDemo(container: HTMLElement, layout: UINode): Promise<() => void> {
+/**
+ * Mounts one documentation descriptor into an isolated preview page. `onMount` gets the runtime
+ * (for timelines and the like); what it returns runs on unmount.
+ */
+export async function mountDescriptorDemo(container: HTMLElement, layout: UINode, onMount?: (ui: UIRuntime) => void | (() => void)): Promise<() => void> {
 
 	const renderer = new WebGLRenderer( { antialias: true, alpha: true } );
 	renderer.autoClear = false;
@@ -67,6 +70,7 @@ export async function mountDescriptorDemo(container: HTMLElement, layout: UINode
 	const ui = defineUI( layout );
 	await ui.mount( { renderer } );
 	ui.root.enter();
+	const unmount = onMount?.( ui );
 	const renderFrame = (time: number): void => {
 
 		renderer.clear();
@@ -83,6 +87,7 @@ export async function mountDescriptorDemo(container: HTMLElement, layout: UINode
 		if ( resizeFrame !== undefined ) cancelAnimationFrame( resizeFrame );
 		if ( resizeCommit !== undefined ) clearTimeout( resizeCommit );
 		stopAnimationLoop();
+		unmount?.();
 		ui.dispose();
 		world.dispose();
 		renderer.dispose();

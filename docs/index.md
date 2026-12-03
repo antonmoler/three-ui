@@ -18,19 +18,19 @@ hero:
 features:
   - icon: 🧩
     title: Декларативный
-    details: Panel, Button, Image и Text описываются типизированным деревом с children.
+    details: Panel, Button, Image, Text и Particles описываются типизированным деревом с children.
   - icon: 📐
     title: Responsive
-    details: Проценты, flex, grid, абсолютное позиционирование и автоматический resize.
+    details: Проценты, flex с grow и wrap, размер по содержимому, grid, обрезка, breakpoints и автоматический resize.
   - icon: ✨
     title: Анимированный
-    details: GSAP-анимации объявляются рядом с компонентом и запускаются из любой логики.
+    details: GSAP-анимации рядом с компонентом, таймлайны, счётчики, туториал-рука и прозрачность целых групп.
   - icon: 🎮
     title: Интерактивный
     details: Общий pointer dispatcher, touch и keyboard navigation без сотен DOM-listeners.
   - icon: 🎨
     title: Расширяемый
-    details: Встроенные и кастомные GLSL-шейдеры, variants и собственные компоненты.
+    details: Шейдеры, тени и glow, 9-slice, rich text, частицы и собственные компоненты.
   - icon: 📦
     title: Оптимизированный
     details: Tree-shaking, WebP-атласы и генерация только нужных MSDF-глифов.

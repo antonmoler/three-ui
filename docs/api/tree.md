@@ -15,15 +15,18 @@ const layout: UINode = {
 
 | Поле | Тип | Назначение |
 | --- | --- | --- |
-| `type` | `Panel \| Image \| Button \| Text` | Встроенный или зарегистрированный тип компонента |
+| `type` | `Panel \| Image \| Button \| Text \| Particles` | Встроенный или зарегистрированный тип компонента |
 | `id` | `string` | Адрес узла для runtime API |
 | `style` | `UIDeclarativeStyle` | Размер, layout и внешний вид |
+| `responsive` | `{ portrait?, landscape?, tablet? }` | Поправки стиля для breakpoint'а, применяются заново при resize |
 | `image` | `string \| Texture \| UIAtlasImage` | Исходное изображение |
-| `text` | `string` | Содержимое `Text` |
+| `text` | `string \| UITextSpan[]` | Содержимое `Text`: строка или куски со своим стилем |
+| `particles` | `UIParticleOptions` | Настройки `Particles` |
 | `variants` | `Record<string, UIImage>` | Набор картинок, загружаемых при mount |
 | `visible` | `boolean` | Начальная видимость без автоматической анимации |
 | `focusable` | `boolean` | Участие в spatial keyboard navigation |
 | `modal` | `boolean` | Блокировка input вне этого поддерева |
+| `hitSlop` | `number \| { top?, right?, bottom?, left? }` | Расширение зоны нажатия, design px |
 | `animation` | `UIAnimations` | Именованные GSAP-анимации |
 | `shader` | `UIShader \| UIShader[]` | Один или несколько эффектов |
 | `events` | `UIEvents` | Pointer/focus/keyboard callbacks |

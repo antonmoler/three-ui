@@ -28,6 +28,7 @@ const docsSidebar = [
 			{ text: 'Button', link: '/components/button' },
 			{ text: 'Image', link: '/components/image' },
 			{ text: 'Text', link: '/components/text' },
+			{ text: 'Particles', link: '/components/particles' },
 		],
 	},
 	{

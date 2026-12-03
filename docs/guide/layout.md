@@ -2,6 +2,8 @@
 
 Размеры могут задаваться числами в design pixels или процентами от родителя. Корневой `Panel` обычно занимает весь viewport, а остальные компоненты располагаются внутри через `children`.
 
+Размер, которого нет в стиле, берётся по содержимому: Text — по своим строкам, Panel — по своим детям, картинка — по своему размеру. Подробнее — в [Flex layout](./flex.md#размер-по-содержимому).
+
 <DemoFrame name="grid" title="Responsive grid из четырёх элементов" />
 
 ## Grid
@@ -58,14 +60,28 @@
 
 | Поле | Назначение |
 | --- | --- |
-| `width`, `height` | Размер числом или процентом |
+| `width`, `height` | Размер числом или процентом; без них — по содержимому |
+| `minWidth` … `maxHeight` | Пределы размера |
+| `padding`, `margin`, `paddingTop` … `marginLeft` | Отступы, все стороны или одна |
 | `flexDirection` | `row`, `column` и reverse-варианты |
 | `justifyContent` | Распределение по главной оси |
-| `alignItems` | Выравнивание по поперечной оси |
+| `alignItems` | Выравнивание по поперечной оси, `stretch` растягивает |
+| `flexGrow`, `flexWrap` | Свободное место и перенос, см. [Flex](./flex.md) |
+| `gap` | Расстояние между соседями (во flex и в grid) |
 | `display: 'grid'` | Включает равномерную сетку |
 | `gridTemplateColumns` | Количество колонок |
 | `position: 'absolute'` | Исключает элемент из flex-flow |
 | `top/right/bottom/left` | Привязка к краям родителя |
+| `overflow: 'hidden'` | Обрезка детей |
+
+## Тапы мимо: `hitSlop`
+
+Маленькой кнопке можно расширить зону нажатия, не меняя её вид: `hitSlop` на узле (не в `style`) — запас в design px со всех сторон или по сторонам.
+
+```ts
+{ type: 'Button', id: 'close', hitSlop: 16, style: { width: 32, height: 32 } }
+{ type: 'Button', id: 'skip', hitSlop: { top: 10, bottom: 20 }, style: { width: 80, height: 28 } }
+```
 
 ## Обрезка: `overflow`
 

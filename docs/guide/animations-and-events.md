@@ -42,12 +42,26 @@ Runtime использует один общий pointer dispatcher на canvas,
 
 | Поле | Назначение |
 | --- | --- |
-| `from`, `to` | `opacity`, `scale`, `x`, `y`, `rotation` |
+| `from`, `to` | `opacity`, `scale`, `x`, `y`, `rotation`, `groupOpacity` (всё поддерево разом) |
 | `duration` | Продолжительность в секундах |
 | `delay` | Задержка перед запуском |
 | `ease` | Название GSAP ease |
 | `repeat` | Количество дополнительных повторов, `-1` — бесконечно |
 | `yoyo` | Меняет направление на каждом повторе |
+
+## `ui` в обработчиках
+
+Каждый callback получает `{ target, currentTarget, ui }`. `target` — сам узел (`animate`, `setText`, `setVariant`, `show`, `hide`…), `ui` — весь интерфейс: `show`, `hide`, `animate`, `activate`, `deactivate`, `setText`, `setImage`, `setVariant`, `setStyle`, `setShaderProgress`, `playShader`, `stopShader`, `playEffect`, `stopEffect`, `focus`, `clearFocus`.
+
+```ts
+events: {
+    press: ({ target, ui }) => {
+        target.animate('click');
+        ui.setText('score', '1200');
+        ui.deactivate('tutorial');
+    },
+},
+```
 
 ## Управление из другого файла
 
@@ -57,4 +71,16 @@ ui.hide('tutorial');
 ui.animate('play-now', 'click');
 ui.setVariant('mute', 'muted');
 ui.setText('progress-label', '75%');
+```
+
+## Последовательности
+
+Цепочки «показать карточку → посчитать очки → запульсировать кнопкой» и туториал-руку, которая жмёт кнопку, собирают таймлайны: `ui.element(id).timeline()`, `ui.timeline()`, `tapOn()`, `countTo()`. Они описаны в [Runtime API](../api/runtime.md#позиция-из-кода-и-таймлайны).
+
+```ts
+ui.timeline()
+    .show('card')
+    .together(t => t.animate('title', 'pop').countTo('score', 12480, { duration: 1 }))
+    .animate('cta', 'pulse')
+    .play();
 ```

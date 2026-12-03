@@ -16,13 +16,13 @@ export const demos: readonly DemoEntry[] = [
 	{
 		id: 'block-gallery',
 		title: 'Block Gallery',
-		description: 'Размеры, фон, границы и вложенность',
+		description: 'Размеры, фон, границы, тени, 9-slice и overflow',
 		category: 'Основы',
 	},
 	{
 		id: 'flex-layout',
 		title: 'Flex Layout',
-		description: 'Direction, justifyContent и alignItems',
+		description: 'Direction, justify, align, grow, wrap и размер по содержимому',
 		category: 'Layout',
 	},
 	{
@@ -40,7 +40,13 @@ export const demos: readonly DemoEntry[] = [
 	{
 		id: 'typography',
 		title: 'Typography',
-		description: 'Размеры, вес, outline и выравнивание',
+		description: 'Размеры, вес, outline, spans, textFit и авторазмер',
+		category: 'Components',
+	},
+	{
+		id: 'particles',
+		title: 'Particles',
+		description: 'Конфетти и искры: burst и постоянная эмиссия',
 		category: 'Components',
 	},
 	{
@@ -76,7 +82,7 @@ export const demos: readonly DemoEntry[] = [
 	{
 		id: 'runtime-api',
 		title: 'Runtime API',
-		description: 'Show, text, progress и variants из логики',
+		description: 'Show, text, progress, variants, countTo, таймлайны и groupOpacity',
 		category: 'Runtime',
 	},
 	{
