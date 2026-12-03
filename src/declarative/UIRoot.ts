@@ -46,7 +46,8 @@ import type {
 } from './types.js';
 
 const JUSTIFY = { 'flex-start': 'start', 'flex-end': 'end' } as const;
-const ALIGN = { 'flex-start': 'start', 'flex-end': 'end' } as const;
+// stretch: UIRoot sizes the children itself (stretchOf), and the core only centres them.
+const ALIGN = { 'flex-start': 'start', 'flex-end': 'end', stretch: 'center' } as const;
 
 interface ResolvedImage {
 	texture: Texture;
@@ -322,6 +323,15 @@ function backgroundFactor(node: InternalNode, style: UIDeclarativeStyle): number
 
 	if ( node.descriptor.type === 'Text' && style.backgroundColor === undefined && style.backgroundOpacity === undefined ) return 0;
 	return style.backgroundOpacity;
+
+}
+
+/** One side of a style's margin or padding, resolved as blockOptions does: its own, else the all-round one. */
+function edgeOf(kind: 'margin' | 'padding', side: 'Top' | 'Right' | 'Bottom' | 'Left', style: UIDeclarativeStyle, basis: UIViewport): number {
+
+	const own = style[ `${ kind }${ side }` ];
+	if ( own !== undefined ) return resolve( own, side === 'Top' || side === 'Bottom' ? basis.h : basis.w, basis.s ) ?? 0;
+	return resolve( style[ kind ], basis.h, basis.s ) ?? 0;
 
 }
 
@@ -864,41 +874,20 @@ export class UIRoot implements MountedUI {
 
 		node.basis = basis;
 		const breakpoint = pickBreakpoint( this.viewport! );
-		const style = { ...node.descriptor.style, ...node.descriptor.responsive?.[ breakpoint ] };
+		const style = this.styleOf( node );
 		node.resolvedStyle = style;
 		node.block.autoLayout = style.position !== 'absolute' && !node.runtimePosition && node.parent?.resolvedStyle.display !== 'grid';
-		const natural = node.descriptor.image instanceof Object ? imageSize( node.descriptor.image as Texture ) : undefined;
-		const aspect = style.aspectRatio ?? node.imageAspect;
 		const left = resolve( style.left, basis.w, basis.s );
 		const right = resolve( style.right, basis.w, basis.s );
 		const top = resolve( style.top, basis.h, basis.s );
 		const bottom = resolve( style.bottom, basis.h, basis.s );
-		let w = resolve( style.width, basis.w, basis.s );
-		let h = resolve( style.height, basis.h, basis.s );
-		const minWidth = resolve( style.minWidth, basis.w, basis.s );
-		const maxWidth = resolve( style.maxWidth, basis.w, basis.s );
-		const minHeight = resolve( style.minHeight, basis.h, basis.s );
-		const maxHeight = resolve( style.maxHeight, basis.h, basis.s );
-		// Match CSS absolute positioning: when both opposing insets are present
-		// and that axis has no explicit size, stretch through the remaining space.
-		// This keeps fixed-size decorations and fluid rails in one coordinate
-		// system across responsive aspect ratios.
-		if ( w === undefined && left !== undefined && right !== undefined ) w = basis.w - left - right;
-		if ( h === undefined && top !== undefined && bottom !== undefined ) h = basis.h - top - bottom;
-		if ( node.grown?.axis === 'w' ) w = node.grown.size;
-		if ( node.grown?.axis === 'h' ) h = node.grown.size;
-		if ( w !== undefined ) w = constrain( w, minWidth, maxWidth );
-		if ( h !== undefined ) h = constrain( h, minHeight, maxHeight );
-		if ( w !== undefined && h === undefined && aspect ) h = constrain( w / aspect, minHeight, maxHeight );
-		if ( h !== undefined && w === undefined && aspect ) w = constrain( h * aspect, minWidth, maxWidth );
-		if ( w === undefined ) w = constrain( natural ? natural.w * basis.s : ( node === this.root ? basis.w : 1 ), minWidth, maxWidth );
-		if ( h === undefined ) h = constrain( natural ? natural.h * basis.s : ( node === this.root ? basis.h : 1 ), minHeight, maxHeight );
+		const { w, h } = this.boxSize( node, style, basis, node.grown, this.stretchOf( node, style, basis ) );
 		node.size = { w, h };
 		// Flex gap: a percentage is of this node's own main axis (as CSS's of its content box). Grid
 		// lays its cells out itself, from the same style.gap (below).
 		const row = ( style.flexDirection ?? 'column' ).startsWith( 'row' );
 		const gap = style.display === 'grid' ? undefined : resolve( style.gap, row ? w : h, basis.s );
-		node.block.set( styledOptions( node, { width: w, height: h, ...blockOptions( style, basis, backgroundFactor( node, style ) ), ...( gap !== undefined ? { gap } : {} ) } ) );
+		node.block.set( styledOptions( node, this.styleOptions( node, style, basis, w, h ) ) );
 		if ( style.position === 'absolute' || node === this.root ) {
 
 			let x = resolve( style.x, basis.w, basis.s ) ?? 0;
@@ -964,6 +953,181 @@ export class UIRoot implements MountedUI {
 			this.growChildren( node, row, gap ?? 0 );
 
 		}
+
+	}
+
+	/** A node's style: its own, and its breakpoint's over it. */
+	private styleOf(node: InternalNode): UIDeclarativeStyle {
+
+		return { ...node.descriptor.style, ...node.descriptor.responsive?.[ pickBreakpoint( this.viewport! ) ] };
+
+	}
+
+	/**
+	 * Its size in `basis`: its style's width and height (or its insets', its aspect ratio's, its
+	 * image's), `grown` by its parent's flexGrow, `stretch`ed across by its parent's alignItems;
+	 * an axis none of them sets fits its content (text, or flow children), padding included.
+	 */
+	private boxSize(node: InternalNode, style: UIDeclarativeStyle, basis: UIViewport, grown?: InternalNode['grown'], stretch?: InternalNode['grown']): UIResolvedSize {
+
+		const natural = node.descriptor.image instanceof Object ? imageSize( node.descriptor.image as Texture ) : undefined;
+		const aspect = style.aspectRatio ?? node.imageAspect;
+		const left = resolve( style.left, basis.w, basis.s );
+		const right = resolve( style.right, basis.w, basis.s );
+		const top = resolve( style.top, basis.h, basis.s );
+		const bottom = resolve( style.bottom, basis.h, basis.s );
+		let w = resolve( style.width, basis.w, basis.s );
+		let h = resolve( style.height, basis.h, basis.s );
+		const minWidth = resolve( style.minWidth, basis.w, basis.s );
+		const maxWidth = resolve( style.maxWidth, basis.w, basis.s );
+		const minHeight = resolve( style.minHeight, basis.h, basis.s );
+		const maxHeight = resolve( style.maxHeight, basis.h, basis.s );
+		// Match CSS absolute positioning: when both opposing insets are present
+		// and that axis has no explicit size, stretch through the remaining space.
+		// This keeps fixed-size decorations and fluid rails in one coordinate
+		// system across responsive aspect ratios.
+		if ( w === undefined && left !== undefined && right !== undefined ) w = basis.w - left - right;
+		if ( h === undefined && top !== undefined && bottom !== undefined ) h = basis.h - top - bottom;
+		if ( grown?.axis === 'w' ) w = grown.size;
+		if ( grown?.axis === 'h' ) h = grown.size;
+		if ( w === undefined && stretch?.axis === 'w' ) w = stretch.size;
+		if ( h === undefined && stretch?.axis === 'h' ) h = stretch.size;
+		if ( w !== undefined ) w = constrain( w, minWidth, maxWidth );
+		if ( h !== undefined ) h = constrain( h, minHeight, maxHeight );
+		if ( w !== undefined && h === undefined && aspect ) h = constrain( w / aspect, minHeight, maxHeight );
+		if ( h !== undefined && w === undefined && aspect ) w = constrain( h * aspect, minWidth, maxWidth );
+		if ( natural || node === this.root ) {
+
+			if ( w === undefined ) w = constrain( natural ? natural.w * basis.s : basis.w, minWidth, maxWidth );
+			if ( h === undefined ) h = constrain( natural ? natural.h * basis.s : basis.h, minHeight, maxHeight );
+
+		}
+		// Fit to its content. Text first takes its width (its longest line), then wraps at it,
+		// which max/minWidth may have changed, for its height.
+		let content: UIResolvedSize | undefined;
+		if ( w === undefined ) {
+
+			content = this.contentSize( node, style, basis );
+			w = constrain( content.w || 1, minWidth, maxWidth );
+			if ( h === undefined && aspect ) h = constrain( w / aspect, minHeight, maxHeight );
+
+		}
+		if ( h === undefined ) {
+
+			if ( !content || ( this.isText( node ) && w !== content.w ) ) content = this.contentSize( node, style, basis, w );
+			h = constrain( content.h || 1, minHeight, maxHeight );
+
+		}
+		return { w, h };
+
+	}
+
+	/** A Text: its size is its lines'. */
+	private isText(node: InternalNode): boolean {
+
+		return node.block.childrenInlines.length > 0;
+
+	}
+
+	/**
+	 * What its content takes, padding included: a Text's lines (no wider than `width`, if given),
+	 * or its flow children's own sizes end to end on its main axis (with margins and gaps), the
+	 * largest across; a grid's, its columns of its largest child. Percentages in a child are of
+	 * `basis` where this node's size is what is being found.
+	 */
+	private contentSize(node: InternalNode, style: UIDeclarativeStyle, basis: UIViewport, width?: number): UIResolvedSize {
+
+		const padX = edgeOf( 'padding', 'Left', style, basis ) + edgeOf( 'padding', 'Right', style, basis );
+		const padY = edgeOf( 'padding', 'Top', style, basis ) + edgeOf( 'padding', 'Bottom', style, basis );
+		if ( this.isText( node ) ) {
+
+			// Measured in its own style (fontSize, letterSpacing, spans): set it first.
+			const block = node.block as unknown as { width?: number; height?: number };
+			node.block.set( styledOptions( node, this.styleOptions( node, style, basis, block.width ?? 1, block.height ?? 1 ) ) );
+			if ( node.currentText !== undefined && typeof node.currentText !== 'string' ) this.applySpans( node, basis );
+			const lines = node.block.measureInlines( width === undefined ? Infinity : Math.max( 0, width - padX ) );
+			return { w: lines.width + padX, h: lines.height + padY };
+
+		}
+		const childBasis = { w: width ?? basis.w, h: basis.h, s: basis.s };
+		const flow = node.children.filter( child => this.styleOf( child ).position !== 'absolute' );
+		const sizes = flow.map( child => {
+
+			const childStyle = this.styleOf( child );
+			const size = this.boxSize( child, childStyle, childBasis );
+			return {
+				w: size.w + edgeOf( 'margin', 'Left', childStyle, childBasis ) + edgeOf( 'margin', 'Right', childStyle, childBasis ),
+				h: size.h + edgeOf( 'margin', 'Top', childStyle, childBasis ) + edgeOf( 'margin', 'Bottom', childStyle, childBasis ),
+			};
+
+		} );
+		if ( !sizes.length ) return { w: padX, h: padY };
+		if ( style.display === 'grid' ) {
+
+			const columns = Math.min( sizes.length, Math.max( 1, Math.floor( style.gridTemplateColumns ?? 1 ) ) );
+			const rows = Math.ceil( sizes.length / columns );
+			const gap = resolve( style.gap, childBasis.w, basis.s ) ?? 0;
+			const cellW = Math.max( ...sizes.map( size => size.w ) ), cellH = Math.max( ...sizes.map( size => size.h ) );
+			return { w: columns * cellW + gap * ( columns - 1 ) + padX, h: rows * cellH + gap * ( rows - 1 ) + padY };
+
+		}
+		const row = ( style.flexDirection ?? 'column' ).startsWith( 'row' );
+		const main = row ? 'w' : 'h', cross = row ? 'h' : 'w';
+		const gap = resolve( style.gap, row ? childBasis.w : childBasis.h, basis.s ) ?? 0;
+		// Wrapping in a known width: rows as FlexWrap breaks them, stacked.
+		const room = row && style.flexWrap === 'wrap' && width !== undefined ? width - padX : Infinity;
+		let mainSize = 0, crossSize = 0, lineMain = 0, lineCross = 0, count = 0;
+		for ( const size of sizes ) {
+
+			const next = count ? lineMain + gap + size[ main ] : size[ main ];
+			if ( count && next > room + 1e-6 ) {
+
+				mainSize = Math.max( mainSize, lineMain );
+				crossSize += lineCross + gap;
+				lineMain = size[ main ];
+				lineCross = size[ cross ];
+				count = 1;
+				continue;
+
+			}
+			lineMain = next;
+			lineCross = Math.max( lineCross, size[ cross ] );
+			count++;
+
+		}
+		mainSize = Math.max( mainSize, lineMain );
+		crossSize += lineCross;
+		return row ? { w: mainSize + padX, h: crossSize + padY } : { w: crossSize + padX, h: mainSize + padY };
+
+	}
+
+	/**
+	 * alignItems: 'stretch': a flow child with no size of its own across fills its parent's content
+	 * box that way, less its own margins (not in a grid, nor across wrapped lines).
+	 */
+	private stretchOf(node: InternalNode, style: UIDeclarativeStyle, basis: UIViewport): InternalNode['grown'] {
+
+		const parent = node.parent;
+		if ( !parent || !node.block.autoLayout ) return undefined;
+		const parentStyle = parent.resolvedStyle;
+		if ( parentStyle.alignItems !== 'stretch' || parentStyle.display === 'grid' || parentStyle.flexWrap === 'wrap' ) return undefined;
+		const row = ( parentStyle.flexDirection ?? 'column' ).startsWith( 'row' );
+		const axis = row ? 'h' : 'w';
+		const size = row
+			? parent.size.h - paddingAcross( parent.block as Edged, 'height' ) - edgeOf( 'margin', 'Top', style, basis ) - edgeOf( 'margin', 'Bottom', style, basis )
+			: parent.size.w - paddingAcross( parent.block as Edged, 'width' ) - edgeOf( 'margin', 'Left', style, basis ) - edgeOf( 'margin', 'Right', style, basis );
+		return { axis, size: Math.max( 0, size ) };
+
+	}
+
+	/** The block options a node's style sets, at its size. */
+	private styleOptions(node: InternalNode, style: UIDeclarativeStyle, basis: UIViewport, w: number, h: number): Parameters<Block['set']>[0] {
+
+		// Flex gap: a percentage is of this node's own main axis (as CSS's of its content box). Grid
+		// lays its cells out itself, from the same style.gap.
+		const row = ( style.flexDirection ?? 'column' ).startsWith( 'row' );
+		const gap = style.display === 'grid' ? undefined : resolve( style.gap, row ? w : h, basis.s );
+		return { width: w, height: h, ...blockOptions( style, basis, backgroundFactor( node, style ) ), ...( gap !== undefined ? { gap } : {} ) };
 
 	}
 

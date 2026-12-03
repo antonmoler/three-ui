@@ -54,7 +54,8 @@ export interface InlineManagerInstance {
 	calculateShrinkFit(): void;
 	calculateAutoFit(): void;
 	_fitText(minFontMultiplier: number, maxFontMultiplier: number, extensible: boolean): void;
-	computeLines(): LineList;
+	computeLines(innerWidth?: number): LineList;
+	measureInlines(maxWidth?: number): { width: number; height: number };
 	calculateHeight(fontMultiplier: number): number;
 	computeLineWidth(line: Line): number;
 }
@@ -293,12 +294,12 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 		 * computes lines based on children's inlines array.
 		 * @private
 		 */
-		computeLines(): LineList {
+		computeLines(innerWidth?: number): LineList {
 
 			const box = this as unknown as BoxLike;
 
-			// computed by BoxComponent
-			const INNER_WIDTH = box.getWidth() - paddingAcross( box, 'width' );
+			// computed by BoxComponent, unless asked for another width (measureInlines)
+			const INNER_WIDTH = innerWidth ?? box.getWidth() - paddingAcross( box, 'width' );
 
 			// Will stock the characters of each line, so that we can
 			// correct lines position before to merge
@@ -447,6 +448,23 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 
 
 			return lines;
+		}
+
+		/**
+		 * The room its inline children take, padding left out: the longest line's width and the
+		 * lines' height, broken no wider than `maxWidth` (Infinity: only at forced breaks). At their
+		 * own font size (or the one best fit gave them); nothing is placed or rebuilt.
+		 */
+		measureInlines(maxWidth: number = Infinity): { width: number; height: number } {
+
+			for ( const inline of this.childrenInlines ) {
+
+				if ( !inline.isInlineBlock ) inline.calculateInlines( inline._fitFontSize || inline.getFontSize() );
+
+			}
+			const lines = this.computeLines( maxWidth );
+			return { width: lines.width, height: Math.abs( lines.height ) };
+
 		}
 
 		calculateHeight(fontMultiplier: number): number {

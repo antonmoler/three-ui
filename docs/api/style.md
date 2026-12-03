@@ -6,7 +6,7 @@
 
 | Поле | Значения | Назначение |
 | --- | --- | --- |
-| `width`, `height` | `number \| "N%"` | Размер компонента |
+| `width`, `height` | `number \| "N%"` | Размер компонента. Не задан — по содержимому: Text по своим строкам (переносит по `maxWidth`), Panel по flow-детям (с `gap`, margin и padding), картинка по своему размеру, пустая Panel — 1×1 |
 | `aspectRatio` | `number` | Вычисляет отсутствующую сторону |
 | `margin`, `padding`, `gap` | `number \| "N%"` | Внешний, внутренний и межэлементный отступ. `gap` работает и во flex (между соседями по `flexDirection`, процент — от главной оси контейнера), и в grid |
 | `marginTop`, `marginRight`, `marginBottom`, `marginLeft` | `number \| "N%"` | Отступ одной стороны поверх `margin`. Процент: top/bottom — от высоты viewport, left/right — от ширины |
@@ -25,7 +25,7 @@
 | `flexGrow` | `number`: доля свободного места по главной оси родителя, прибавляемая к своему размеру |
 | `flexWrap` | `nowrap` (по умолчанию) или `wrap`: не влезающие по главной оси дети уходят на следующие строки, `gap` между ними; см. [Flex](../guide/flex.md) |
 | `justifyContent` | `flex-start`, `flex-end`, `center`, `space-between`, `space-around`, `space-evenly` |
-| `alignItems` | `flex-start`, `flex-end`, `center`, `stretch` |
+| `alignItems` | `flex-start`, `flex-end`, `center`, `stretch` (дети без своего размера поперёк растягиваются на контентную область минус свои margin) |
 
 ## Изображение и поверхность
 
