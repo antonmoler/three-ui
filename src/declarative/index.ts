@@ -19,9 +19,10 @@ export async function mountUI(scene: Scene, descriptor: UINode, options: UIMount
 export { UIRoot } from './UIRoot.js';
 export { UIRuntime, defineUI } from './UIRuntime.js';
 export type { UIRuntimeMountOptions } from './UIRuntime.js';
-export { UIElementController, UIElementTimeline, UIIdleController } from './UIElementController.js';
+export { UIElementController, UIElementTimeline, UIIdleController, UITimeline } from './UIElementController.js';
 export type {
 	UIIdleOptions,
+	UICountOptions,
 	UIMoveOptions,
 	UITapOptions,
 	UIPointPosition,

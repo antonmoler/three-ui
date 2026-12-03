@@ -32,6 +32,8 @@
 | `backgroundColor`, `opacity` | Цвет и прозрачность фона/картинки. У `Text` `opacity` — прозрачность букв; фона нет, пока не задан `backgroundColor` |
 | `backgroundOpacity` | Прозрачность одного фона, умножается на `opacity` (и в анимациях `opacity`) |
 | `imageFit` | `stretch`, `contain` или `cover` |
+| `imageSlice`, `imageSliceScale` | 9-slice: отступы углов в пикселях картинки (`[top, right, bottom, left]` или одно число) и их масштаб (design px на пиксель картинки). Углы не тянутся, края тянутся в одну сторону, середина в обе |
+| `shadowColor`, `shadowOpacity`, `shadowRadius`, `shadowSpread`, `shadowOffset` | Мягкая тень под узлом, или glow (без offset, яркий цвет). Скругление берёт из `borderRadius`, гаснет вместе с `opacity` узла. Включается любым `shadow*` ключом |
 | `borderColor`, `borderOpacity` | Цвет и прозрачность границы |
 | `borderRadius`, `borderWidth` | Радиус и ширина границы в design pixels |
 

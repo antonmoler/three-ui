@@ -175,7 +175,8 @@ new Block({
   gap: 0.02,                                // space BETWEEN flex children along contentDirection only
   contentDirection: 'row', justifyContent: 'center', alignItems: 'center', // see rule 6
   backgroundColor: new Color(0x1a1a1a), backgroundOpacity: 1,
-  backgroundTexture: someTexture, backgroundSize: 'cover', // 'stretch' | 'contain' | 'cover'
+  backgroundTexture: someTexture, backgroundSize: 'cover', // 'stretch' | 'contain' | 'cover' | 'slice'
+  backgroundSlice: [12, 12, 12, 12], backgroundSliceScale: 1, // 9-slice insets (texture px, top/right/bottom/left) for 'slice'
   borderRadius: 0.02,      // number, or [topLeft, topRight, bottomRight, bottomLeft]
   borderWidth: 0.005, borderColor: new Color(0xffffff), borderOpacity: 1,
   offset: 0.01,            // z-depth nudge for nested Blocks — see rule 8

@@ -102,12 +102,34 @@ export interface UIDeclarativeStyle {
 	backgroundOpacity?: number;
 	/** How an image texture maps into its resolved box. Defaults to `stretch`. */
 	imageFit?: 'stretch' | 'contain' | 'cover';
+	/**
+	 * 9-slice: how far in from its top, right, bottom and left edge the image's corners end, in
+	 * image pixels (one number: all four). Corners keep their size, edges stretch one way, the
+	 * middle both: a button or panel art at any size without its rounded corners going out of
+	 * shape. Over `imageFit`.
+	 */
+	imageSlice?: number | [ top: number, right: number, bottom: number, left: number ];
+	/** How big the sliced corners come out: design px per image pixel. Defaults to `1`. */
+	imageSliceScale?: number;
 	/** Border color accepted by `THREE.Color`. */
 	borderColor?: string | number;
 	/** Border opacity from `0` to `1`. */
 	borderOpacity?: number;
 	/** Corner radius in design pixels. */
 	borderRadius?: number;
+	/**
+	 * A soft shadow under the node, or a glow (no offset, a bright colour), its corners rounded as
+	 * its `borderRadius`. Any `shadow*` key turns it on. Colour accepted by `THREE.Color`; black by default.
+	 */
+	shadowColor?: string | number;
+	/** Shadow opacity from `0` to `1`, times the node's own `opacity`. Defaults to `1`. */
+	shadowOpacity?: number;
+	/** How soft its edge is, design px (fading out this far either side of it). Defaults to `8`. */
+	shadowRadius?: number;
+	/** How far it reaches past the node's edges before it fades, design px. Defaults to `0`. */
+	shadowSpread?: number;
+	/** How far it falls from under the node, design px: right and down. Defaults to none. */
+	shadowOffset?: { width?: number; height?: number };
 	/** Border width in design pixels. */
 	borderWidth?: number;
 	/** Registered MSDF font name. Equivalent to React Native `fontFamily`. */

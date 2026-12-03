@@ -57,7 +57,8 @@ ui.animate('play-now', 'success');
 | `focus(id)` / `clearFocus()` | Управляет активным focusable-элементом |
 | `keyDown(key)` | Передаёт клавишу из native wrapper или теста |
 | `get(id)` | Возвращает runtime node и underlying Three.js Block |
-| `element(id)` | Контроллер узла: `setPosition`, `moveTo`, `attachTo`, `resetPosition`, `timeline()`, `tapOn()` |
+| `element(id)` | Контроллер узла: `setPosition`, `moveTo`, `attachTo`, `resetPosition`, `timeline()`, `tapOn()`, `countTo()` |
+| `timeline()` | Таймлайн по нескольким элементам: каждый шаг называет свой `id` |
 | `dispose()` | Снимает listeners/observer, останавливает анимации и освобождает ресурсы UI |
 
 ## Позиция из кода и таймлайны
@@ -78,6 +79,18 @@ hand.timeline()
 
 // То же одной строкой: рука выезжает снизу и жмёт кнопку, кнопка проседает вместе с пальцем.
 hand.tapOn('play', { selfAnchor: { x: 0.3, y: 0.1 }, targetPress: ['handDown', 'handUp'] });
+```
+
+Несколько элементов в такт — `ui.timeline()`, у каждого шага свой id:
+
+```ts
+ui.timeline()
+    .show('card')
+    .together(t => t.animate('title', 'pop').countTo('score', 12480, { duration: 1 }))
+    .animate('cta', 'pulse')
+    .play();
+
+ui.element('score').countTo(500, { format: v => `${Math.round(v)} pts` }); // с того места, где остановился прошлый счёт
 ```
 
 `together(build)` — шаги стартуют разом, следующий ждёт самый длинный (одна анимация на узел: вторая на том же узле прервёт первую). `loop()` — intro + бесконечный хвост; `repeat()` — повтор всего.

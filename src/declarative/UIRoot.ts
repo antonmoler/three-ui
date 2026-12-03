@@ -14,6 +14,7 @@ import { resolveDimension } from '../style/dimension.js';
 import { pickBreakpoint } from '../style/breakpoint.js';
 import { getUIComponentFactory, loadUIComponents } from './registry.js';
 import { GsapUIAnimationDriver } from './gsapDriver.js';
+import { UIShadow } from './shadow.js';
 import type {
 	MountedUI,
 	UIAnimation,
@@ -71,6 +72,15 @@ interface InternalNode extends UIRuntimeNode {
 	 * image's size arriving) in place of its style's position, till clearRuntimePosition.
 	 */
 	runtimePosition?: { x: number; y: number };
+	/**
+	 * The block options its style set on the last layout, and what each was before its style first
+	 * set it: a key its style drops (a breakpoint's, say) goes back to that.
+	 */
+	styled?: { keys: Set<string>; before: Map<string, unknown> };
+	/** What its parent laid it out in, last layout: its own subtree lays out again from it alone. */
+	basis?: UIViewport;
+	/** Its shadow or glow, once its style has asked for one. */
+	shadow?: UIShadow;
 }
 
 const RENDER_ORDER_STRIDE = 1_000_000;
@@ -301,6 +311,11 @@ function blockOptions(style: UIDeclarativeStyle, basis: UIViewport, background?:
 		...sides( 'margin', style, basis ),
 		...sides( 'padding', style, basis ),
 		...( style.textBoxEdge !== undefined ? { textBoxEdge: style.textBoxEdge } : {} ),
+		...( style.imageSlice !== undefined ? {
+			backgroundSize: 'slice',
+			backgroundSlice: style.imageSlice,
+			backgroundSliceScale: ( style.imageSliceScale ?? 1 ) * basis.s,
+		} : {} ),
 		...( style.flexDirection ? { contentDirection: style.flexDirection } : {} ),
 		...( style.justifyContent ? { justifyContent: JUSTIFY[ style.justifyContent as keyof typeof JUSTIFY ] ?? style.justifyContent } : {} ),
 		...( style.alignItems ? { alignItems: ALIGN[ style.alignItems as keyof typeof ALIGN ] ?? style.alignItems } : {} ),
@@ -320,6 +335,32 @@ function blockOptions(style: UIDeclarativeStyle, basis: UIViewport, background?:
 		...( style.textStrokeColor !== undefined ? { fontOutlineColor: new Color( style.textStrokeColor ) } : {} ),
 		...( style.textStrokeExpand !== undefined ? { fontOutlineExpand: Math.max( 0, style.textStrokeExpand ) } : {} ),
 	};
+
+}
+
+/**
+ * A layout's block options, plus a reset for every one its style set last time and no longer does
+ * (only then: an animation may own it meanwhile), back to what it was before the style set it.
+ */
+function styledOptions(node: InternalNode, options: Parameters<Block['set']>[0]): Parameters<Block['set']>[0] {
+
+	const styled = node.styled ??= { keys: new Set(), before: new Map() };
+	const block = node.block as unknown as Record<string, unknown>;
+	const keys = new Set( Object.keys( options ) );
+	for ( const key of keys ) if ( !styled.before.has( key ) ) styled.before.set( key, block[ key ] );
+	const out = options as Record<string, unknown>;
+	for ( const key of styled.keys ) if ( !keys.has( key ) ) out[ key ] = styled.before.get( key );
+	styled.keys = keys;
+	return options;
+
+}
+
+/** A node and everything under it, depth first. */
+function subtree(node: InternalNode, out: InternalNode[] = []): InternalNode[] {
+
+	out.push( node );
+	for ( const child of node.children ) subtree( child, out );
+	return out;
 
 }
 
@@ -526,7 +567,7 @@ export class UIRoot implements MountedUI {
 			// Only the first texture sets opacity: a later swap (setImage/setVariant)
 			// must not snap an in-flight fade back to the style value.
 			...( node.textured ? {} : { backgroundOpacity: style.opacity ?? 1 } ),
-			backgroundSize: style.imageFit ?? 'stretch',
+			backgroundSize: style.imageSlice !== undefined ? 'slice' : style.imageFit ?? 'stretch',
 		} );
 		node.textured = true;
 
@@ -590,10 +631,15 @@ export class UIRoot implements MountedUI {
 	 * from its layout base is carried over to the new base, and running tweens
 	 * (idle loops, timelines, user onComplete callbacks) keep playing.
 	 */
-	private relayout(resized: boolean): void {
+	/**
+	 * Lays the tree out again, or (`from`) one node's subtree: a node's size and place come from its
+	 * own style and its parent's, never its children's, so nothing outside it moves.
+	 */
+	private relayout(resized: boolean, from?: InternalNode): void {
 
 		const viewport = this.viewport!;
-		const nodes = this.nodes;
+		const start = from?.basis ? from : this.root!;
+		const nodes = start === this.root ? this.nodes : subtree( start );
 		const offsets = new Float64Array( nodes.length * 2 );
 		for ( let i = 0; i < nodes.length; i++ ) {
 
@@ -606,7 +652,7 @@ export class UIRoot implements MountedUI {
 			position.y = node.baseY;
 
 		}
-		this.layoutNode( this.root!, { w: viewport.w, h: viewport.h, s: viewport.s } );
+		this.layoutNode( start, start === this.root ? { w: viewport.w, h: viewport.h, s: viewport.s } : start.basis! );
 		UpdateManager.update();
 		for ( let i = 0; i < nodes.length; i++ ) {
 
@@ -764,6 +810,7 @@ export class UIRoot implements MountedUI {
 
 	private layoutNode(node: InternalNode, basis: UIViewport): void {
 
+		node.basis = basis;
 		const breakpoint = pickBreakpoint( this.viewport! );
 		const style = { ...node.descriptor.style, ...node.descriptor.responsive?.[ breakpoint ] };
 		node.resolvedStyle = style;
@@ -797,7 +844,7 @@ export class UIRoot implements MountedUI {
 		// lays its cells out itself, from the same style.gap (below).
 		const row = ( style.flexDirection ?? 'column' ).startsWith( 'row' );
 		const gap = style.display === 'grid' ? undefined : resolve( style.gap, row ? w : h, basis.s );
-		node.block.set( { width: w, height: h, ...blockOptions( style, basis, backgroundFactor( node, style ) ), ...( gap !== undefined ? { gap } : {} ) } );
+		node.block.set( styledOptions( node, { width: w, height: h, ...blockOptions( style, basis, backgroundFactor( node, style ) ), ...( gap !== undefined ? { gap } : {} ) } ) );
 		if ( style.position === 'absolute' || node === this.root ) {
 
 			let x = resolve( style.x, basis.w, basis.s ) ?? 0;
@@ -809,6 +856,7 @@ export class UIRoot implements MountedUI {
 			node.block.position.set( x, y, node.block.position.z );
 
 		}
+		this.layoutShadow( node, style, basis );
 		// Placed by code: there, whatever its style says.
 		if ( node.runtimePosition ) node.block.position.set( node.runtimePosition.x, node.runtimePosition.y, node.block.position.z );
 
@@ -850,6 +898,35 @@ export class UIRoot implements MountedUI {
 			for ( const child of node.children ) this.layoutNode( child, { w, h, s: basis.s } );
 
 		}
+
+	}
+
+	/** Puts its shadow under it, at its size; hides it once its style no longer has one. */
+	private layoutShadow(node: InternalNode, style: UIDeclarativeStyle, basis: UIViewport): void {
+
+		const wanted = style.shadowColor !== undefined || style.shadowOpacity !== undefined || style.shadowRadius !== undefined
+			|| style.shadowSpread !== undefined || style.shadowOffset !== undefined;
+		if ( !wanted ) {
+
+			if ( node.shadow ) node.shadow.visible = false;
+			return;
+
+		}
+		if ( !node.shadow ) {
+
+			node.shadow = new UIShadow( node.block );
+			node.block.add( node.shadow );
+
+		}
+		node.shadow.update( {
+			color: new Color( style.shadowColor ?? 0x000000 ),
+			opacity: Math.min( 1, Math.max( 0, style.shadowOpacity ?? 1 ) ),
+			blur: ( style.shadowRadius ?? 8 ) * basis.s,
+			spread: ( style.shadowSpread ?? 0 ) * basis.s,
+			offsetX: ( style.shadowOffset?.width ?? 0 ) * basis.s,
+			offsetY: ( style.shadowOffset?.height ?? 0 ) * basis.s,
+			radius: ( style.borderRadius ?? 0 ) * basis.s,
+		}, node.size.w, node.size.h, node.block.userData.uiRenderOrder as number );
 
 	}
 
@@ -1028,13 +1105,15 @@ export class UIRoot implements MountedUI {
 		const node = this.requireNode( id );
 		if ( !node.runtimePosition ) return;
 		node.runtimePosition = undefined;
-		this.relayout( false );
+		// Its parent's: back in a flow, its siblings make room.
+		this.relayout( false, node.parent ?? undefined );
 
 	}
 
 	/**
-	 * Merges `patch` into a node's own `style` and re-runs layout for the
-	 * whole tree so the change takes effect immediately.
+	 * Merges `patch` into a node's own `style` and lays out its parent's
+	 * subtree again (its siblings may move: a size in a flow, a grid cell),
+	 * so the change takes effect immediately; nothing else depends on it.
 	 *
 	 * Needed because `resize()` (fired automatically off the canvas's own
 	 * ResizeObserver — see UIRuntime) re-resolves every node's style against
@@ -1047,18 +1126,15 @@ export class UIRoot implements MountedUI {
 	 * swapped) but its nested `style` object is a plain mutable object
 	 * underneath — this writes through that, then reflows.
 	 *
-	 * A full-tree relayout (not just this node's own subtree) because an
-	 * absolute node's `layoutNode()` pass reads its BASIS from the parent
-	 * chain, and re-deriving just that chain here would duplicate `resize()`'s
-	 * own logic for no real gain — this method is expected to be called
-	 * rarely (a handful of times per orientation change), not per frame.
+	 * The parent's basis (what it was laid out in) is kept from the last
+	 * layout, so the subtree lays out exactly as a full pass would.
 	 */
 	setStyle(id: string, patch: Partial<UINode['style']>): void {
 
 		if ( !this.root || !this.viewport ) throw new Error( 'Mount the declarative UI before calling setStyle' );
 		const node = this.requireNode( id );
 		( node.descriptor as { style?: UINode['style'] } ).style = { ...node.descriptor.style, ...patch };
-		this.relayout( false );
+		this.relayout( false, node.parent ?? undefined );
 
 	}
 
@@ -1525,6 +1601,7 @@ export class UIRoot implements MountedUI {
 
 			this.animationDriver?.stop( node.block );
 			componentLifecycle( node.block ).onUIDispose?.();
+			node.shadow?.release();
 
 		}
 		if ( this.ownsAnimationDriver ) this.animationDriver?.dispose?.();

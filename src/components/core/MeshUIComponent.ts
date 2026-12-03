@@ -116,7 +116,16 @@ export interface MeshUIOptions {
 	backgroundTexture?: Texture;
 	backgroundUV?: readonly [number, number, number, number];
 	backgroundShader?: BackgroundShaderStack;
+	/** `stretch`, `contain`, `cover`, or `slice` (9-slice by `backgroundSlice`). */
 	backgroundSize?: string;
+	/**
+	 * With `backgroundSize: 'slice'`: how far in from its top, right, bottom and left edge the
+	 * texture's corners end, in texture pixels (one number: all four). Corners keep their size,
+	 * edges stretch one way, the middle both.
+	 */
+	backgroundSlice?: number | [ number, number, number, number ];
+	/** How big a sliced texture's corners come out: units per texture pixel. Defaults to `1`. */
+	backgroundSliceScale?: number;
 	borderRadius?: number | number[];
 	borderWidth?: number;
 	borderColor?: Color;
@@ -916,6 +925,8 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 					case 'fontOutlineExpand':
 					case 'fontOutlineColor':
 					case 'fontSupersampling':
+					case 'backgroundSlice':
+					case 'backgroundSliceScale':
 					case 'backgroundSize':
 					case 'borderRadius':
 					case 'borderWidth':

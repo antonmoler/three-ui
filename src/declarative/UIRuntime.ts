@@ -6,7 +6,7 @@ import {
 } from 'three';
 import UpdateManager from '../components/core/UpdateManager.js';
 import { UIRoot } from './UIRoot.js';
-import { UIElementController, UIIdleController, type UIIdleOptions } from './UIElementController.js';
+import { UIElementController, UIIdleController, UITimeline, type UIIdleOptions } from './UIElementController.js';
 import type {
 	UIAnimationPhase,
 	UIAnimationPlaybackOptions,
@@ -383,6 +383,13 @@ export class UIRuntime {
 
 		}
 		return element;
+
+	}
+
+	/** A sequence over several elements, each step naming its own: see `UITimeline`. */
+	timeline(): UITimeline {
+
+		return new UITimeline( this );
 
 	}
 

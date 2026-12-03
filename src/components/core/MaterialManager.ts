@@ -74,6 +74,9 @@ export interface BackgroundUniforms {
 	u_shaderType: Uniform<number>;
 	u_tSize: Uniform<Vector2>;
 	u_uvRect: Uniform<Vector4>;
+	/** 9-slice insets in texture pixels: top, right, bottom, left. */
+	u_slice: Uniform<Vector4>;
+	u_sliceScale: Uniform<number>;
 	u_shaderTime: Uniform<number>;
 	u_shineColor: Uniform<Color>;
 	u_shineOpacity: Uniform<number>;
@@ -194,6 +197,8 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 				u_size: { value: new Vector2( 1, 1 ) },
 				u_tSize: { value: new Vector2( 1, 1 ) },
 				u_uvRect: { value: new Vector4( 0, 0, 1, 1 ) },
+				u_slice: { value: new Vector4( 0, 0, 0, 0 ) },
+				u_sliceScale: { value: 1 },
 				u_shaderType: { value: 0 },
 				u_shaderTime: { value: 0 },
 				u_shineColor: { value: Defaults.backgroundWhiteColor.clone() },
@@ -226,6 +231,11 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 
 			if ( this.size ) this.backgroundUniforms.u_size.value.copy( this.size );
 
+			const sliced = this as unknown as { backgroundSlice?: number | number[]; backgroundSliceScale?: number };
+			const slice = typeof sliced.backgroundSlice === 'number' ? [ sliced.backgroundSlice, sliced.backgroundSlice, sliced.backgroundSlice, sliced.backgroundSlice ] : sliced.backgroundSlice ?? [ 0, 0, 0, 0 ];
+			this.backgroundUniforms.u_slice.value.set( slice[ 0 ] ?? 0, slice[ 1 ] ?? 0, slice[ 2 ] ?? 0, slice[ 3 ] ?? 0 );
+			this.backgroundUniforms.u_sliceScale.value = sliced.backgroundSliceScale ?? 1;
+
 			if ( texture.isDefault ) {
 
 				this.backgroundUniforms.u_color.value = this.getBackgroundColor();
@@ -253,6 +263,8 @@ export default function MaterialManager<TBase extends Constructor<MeshUIComponen
 						return 1;
 					case 'cover':
 						return 2;
+					case 'slice':
+						return 3;
 
 				}
 				return undefined;
@@ -770,6 +782,8 @@ uniform float u_borderOpacity;
 uniform vec2 u_size;
 uniform vec2 u_tSize;
 uniform vec4 u_uvRect;
+uniform vec4 u_slice;
+uniform float u_sliceScale;
 uniform float u_time;
 ${ customDeclarations }
 uniform int u_backgroundMapping;
@@ -811,6 +825,18 @@ float getEdgeDist() {
 	}
 }
 
+// One axis of a 9-slice: a point \`p\` units along a side \`size\` long, to texture pixels along one
+// \`full\` long whose first \`low\` and last \`high\` pixels keep their size (scaled down together
+// when the side is too short for both).
+float sliceAxis( float p, float size, float full, float low, float high ) {
+	float scale = min( u_sliceScale, size / max( ( low + high ), 1e-4 ) );
+	float lowEnd = low * scale;
+	float highStart = size - high * scale;
+	if ( p < lowEnd ) return p / scale;
+	if ( p > highStart ) return full - ( size - p ) / scale;
+	return low + ( p - lowEnd ) / max( highStart - lowEnd, 1e-4 ) * ( full - low - high );
+}
+
 vec4 sampleTexture() {
 	float textureRatio = u_tSize.x / u_tSize.y;
 	float panelRatio = u_size.x / u_size.y;
@@ -825,6 +851,9 @@ vec4 sampleTexture() {
 			newY += 0.5 - 0.5 * ( textureRatio / panelRatio );
 			uv.y = newY;
 		}
+	} else if ( u_backgroundMapping == 3 ) { // slice: x from the left, y from the bottom (the image's bottom)
+		uv.x = sliceAxis( vUv.x * u_size.x, u_size.x, u_tSize.x, u_slice.w, u_slice.y ) / u_tSize.x;
+		uv.y = sliceAxis( vUv.y * u_size.y, u_size.y, u_tSize.y, u_slice.z, u_slice.x ) / u_tSize.y;
 	} else if ( u_backgroundMapping == 2 ) { // cover
 		if ( textureRatio < panelRatio ) { // stretch on Y
 			float newY = uv.y * ( textureRatio / panelRatio );
