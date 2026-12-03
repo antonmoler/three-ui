@@ -97,6 +97,17 @@ export interface UIDeclarativeStyle {
 	transformOrigin?: UIAnchorValue;
 	/** Main direction in which children are arranged. */
 	flexDirection?: 'row' | 'row-reverse' | 'column' | 'column-reverse';
+	/**
+	 * Share of its parent's spare main-axis room (what its flow children, their margins and the
+	 * gaps leave inside the padding) this one grows by, on top of its own size, as CSS's flex-grow.
+	 */
+	flexGrow?: number;
+	/**
+	 * `'wrap'`: flow children that don't fit along the main axis go on further lines, each laid out
+	 * by justifyContent and alignItems on its own, the lines stacked `gap` apart from the cross axis's
+	 * start (or middle, or end, as alignItems is center or flex-end). Default `'nowrap'`.
+	 */
+	flexWrap?: 'nowrap' | 'wrap';
 	/** Distribution of children along the main axis. */
 	justifyContent?: 'flex-start' | 'flex-end' | 'center' | 'space-between' | 'space-around' | 'space-evenly';
 	/** Alignment of children along the cross axis. */

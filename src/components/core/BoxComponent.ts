@@ -13,6 +13,7 @@ as children, or only inline components (Text, InlineBlock).
 import { COLUMN, COLUMN_REVERSE, contentDirection, ROW, ROW_REVERSE } from '../../utils/block-layout/ContentDirection';
 import { alignItems } from '../../utils/block-layout/AlignItems';
 import { justifyContent } from '../../utils/block-layout/JustifyContent';
+import { flexWrap } from '../../utils/block-layout/FlexWrap';
 import { contentShift, marginAcross, paddingAcross, type Edged } from '../../utils/block-layout/Edges';
 import type { Constructor } from '../../utils/mix';
 import type { MeshUIComponentInstance } from './MeshUIComponent';
@@ -159,9 +160,14 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 
 				const REVERSE = -Math.sign( directionalOffset );
 
-				contentDirection( this, DIRECTION, directionalOffset, REVERSE );
-				justifyContent( this, DIRECTION, directionalOffset, REVERSE );
-				alignItems( this, DIRECTION );
+				if ( this.getFlexWrap() === 'wrap' ) flexWrap( this, DIRECTION );
+				else {
+
+					contentDirection( this, DIRECTION, directionalOffset, REVERSE );
+					justifyContent( this, DIRECTION, directionalOffset, REVERSE );
+					alignItems( this, DIRECTION );
+
+				}
 
 				// Uneven padding: the content box's middle is off the block's own.
 				const shift = contentShift( this as Edged );

@@ -97,6 +97,8 @@ export interface MeshUIOptions {
 	/** Space between consecutive flex children along `contentDirection` (not before the first or after the last). */
 	gap?: number;
 	contentDirection?: string;
+	/** `'wrap'`: children that don't fit along `contentDirection` go on further lines, `gap` apart. Default `'nowrap'`. */
+	flexWrap?: 'nowrap' | 'wrap';
 	justifyContent?: string;
 	alignContent?: string;
 	alignItems?: string;
@@ -210,6 +212,7 @@ export interface MeshUIComponentInstance extends Object3D, MeshUIOptions {
 	getAlignItems(): string;
 	getContentDirection(): string;
 	getGap(): number;
+	getFlexWrap(): string;
 	getJustifyContent(): string;
 	getInterLine(): number;
 	getOffset(): number;
@@ -647,6 +650,12 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 		}
 
+		getFlexWrap(): string {
+
+			return ( this as unknown as { flexWrap?: string } ).flexWrap || 'nowrap';
+
+		}
+
 		getJustifyContent(): string {
 
 			return ( this as unknown as { justifyContent?: string } ).justifyContent || DEFAULTS.justifyContent;
@@ -906,6 +915,7 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 					case 'textBoxEdge':
 					case 'gap':
 					case 'contentDirection':
+					case 'flexWrap':
 					case 'justifyContent':
 					case 'alignItems':
 						ownLayoutNeedsUpdate = true;

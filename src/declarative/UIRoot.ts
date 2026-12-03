@@ -13,6 +13,7 @@ import UpdateManager from '../components/core/UpdateManager.js';
 import type { BackgroundShader } from '../components/core/MeshUIComponent.js';
 import { resolveDimension } from '../style/dimension.js';
 import { pickBreakpoint } from '../style/breakpoint.js';
+import { marginAcross, paddingAcross, type Edged } from '../utils/block-layout/Edges.js';
 import { getUIComponentFactory, loadUIComponents } from './registry.js';
 import { GsapUIAnimationDriver } from './gsapDriver.js';
 import { UIShadow } from './shadow.js';
@@ -89,6 +90,8 @@ interface InternalNode extends UIRuntimeNode {
 	grouped?: boolean;
 	/** Its style set its groupOpacity on the last layout. */
 	styledGroup?: boolean;
+	/** Its main-axis size, as its parent's flexGrow handed it out this layout (over its style's). */
+	grown?: { axis: 'w' | 'h'; size: number };
 }
 
 /** A component whose opacity uniforms a group fades. */
@@ -357,6 +360,7 @@ function blockOptions(style: UIDeclarativeStyle, basis: UIViewport, background?:
 			backgroundSliceScale: ( style.imageSliceScale ?? 1 ) * basis.s,
 		} : {} ),
 		...( style.flexDirection ? { contentDirection: style.flexDirection } : {} ),
+		...( style.flexWrap ? { flexWrap: style.flexWrap } : {} ),
 		...( style.justifyContent ? { justifyContent: JUSTIFY[ style.justifyContent as keyof typeof JUSTIFY ] ?? style.justifyContent } : {} ),
 		...( style.alignItems ? { alignItems: ALIGN[ style.alignItems as keyof typeof ALIGN ] ?? style.alignItems } : {} ),
 		...( style.backgroundColor !== undefined ? { backgroundColor: new Color( style.backgroundColor ) } : {} ),
@@ -881,6 +885,8 @@ export class UIRoot implements MountedUI {
 		// system across responsive aspect ratios.
 		if ( w === undefined && left !== undefined && right !== undefined ) w = basis.w - left - right;
 		if ( h === undefined && top !== undefined && bottom !== undefined ) h = basis.h - top - bottom;
+		if ( node.grown?.axis === 'w' ) w = node.grown.size;
+		if ( node.grown?.axis === 'h' ) h = node.grown.size;
 		if ( w !== undefined ) w = constrain( w, minWidth, maxWidth );
 		if ( h !== undefined ) h = constrain( h, minHeight, maxHeight );
 		if ( w !== undefined && h === undefined && aspect ) h = constrain( w / aspect, minHeight, maxHeight );
@@ -949,7 +955,37 @@ export class UIRoot implements MountedUI {
 
 		} else {
 
-			for ( const child of node.children ) this.layoutNode( child, { w, h, s: basis.s } );
+			for ( const child of node.children ) {
+
+				child.grown = undefined;
+				this.layoutNode( child, { w, h, s: basis.s } );
+
+			}
+			this.growChildren( node, row, gap ?? 0 );
+
+		}
+
+	}
+
+	/**
+	 * flexGrow: the room its flow children leave on its main axis (inside its padding, less their
+	 * margins and the gaps), handed to those with a flexGrow in proportion, on top of their own size.
+	 */
+	private growChildren(node: InternalNode, row: boolean, gap: number): void {
+
+		const flow = node.children.filter( child => child.block.autoLayout );
+		const growing = flow.filter( child => ( child.resolvedStyle.flexGrow ?? 0 ) > 0 );
+		if ( !growing.length ) return;
+		const axis = row ? 'w' : 'h';
+		const dimension = row ? 'width' : 'height';
+		let room = node.size[ axis ] - paddingAcross( node.block as Edged, dimension ) - gap * ( flow.length - 1 );
+		for ( const child of flow ) room -= child.size[ axis ] + marginAcross( child.block as Edged, dimension );
+		if ( room <= 0 ) return;
+		const total = growing.reduce( ( sum, child ) => sum + child.resolvedStyle.flexGrow!, 0 );
+		for ( const child of growing ) {
+
+			child.grown = { axis, size: child.size[ axis ] + room * child.resolvedStyle.flexGrow! / total };
+			this.layoutNode( child, child.basis! );
 
 		}
 
