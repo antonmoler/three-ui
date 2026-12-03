@@ -9,6 +9,7 @@ import type {
 	UIAnimationPlaybackOptions,
 	UIElement,
 	UIImage,
+	UIText,
 } from './types.js';
 export type UIPositionValue = number | `${ number }%`;
 
@@ -367,7 +368,7 @@ export class UIElementController implements UIElement {
 
 	setImage(image: UIImage): void { this.runtime.setImage( this.id, image ); }
 	setVariant(variant: string): void { this.runtime.setVariant( this.id, variant ); }
-	setText(text: string): void { this.runtime.setText( this.id, text ); }
+	setText(text: UIText): void { this.runtime.setText( this.id, text ); }
 	show(): void { this.runtime.show( this.id ); }
 	hide(): void { this.runtime.hide( this.id ); }
 	animate(name: UIAnimationPhase, options?: UIAnimationPlaybackOptions): void { this.runtime.animate( this.id, name, options ); }

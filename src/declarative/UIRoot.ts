@@ -32,6 +32,7 @@ import type {
 	UIKeyboardEvent,
 	UIAtlasImage,
 	UIImage,
+	UIText,
 	UIKey,
 	UIMountOptions,
 	UINode,
@@ -64,7 +65,7 @@ interface InternalNode extends UIRuntimeNode {
 	imageAspect?: number;
 	variantTextures: Map<string, ResolvedImage>;
 	imageRequest: number;
-	currentText?: string;
+	currentText?: UIText;
 	resolvedStyle: UIDeclarativeStyle;
 	/** A texture was applied once; later swaps keep the (possibly animated) opacity. */
 	textured: boolean;
@@ -391,6 +392,14 @@ function styledOptions(node: InternalNode, options: Parameters<Block['set']>[0])
 	for ( const key of styled.keys ) if ( !keys.has( key ) ) out[ key ] = styled.before.get( key );
 	styled.keys = keys;
 	return options;
+
+}
+
+/** Same content: the same string, or spans with the same text and style. */
+function sameText(a: UIText | undefined, b: UIText): boolean {
+
+	if ( typeof a === 'string' || typeof b === 'string' || !a ) return a === b;
+	return a.length === b.length && a.every( ( span, index ) => span.text === b[ index ]!.text && JSON.stringify( span.style ?? {} ) === JSON.stringify( b[ index ]!.style ?? {} ) );
 
 }
 
@@ -896,6 +905,8 @@ export class UIRoot implements MountedUI {
 
 		}
 		this.layoutShadow( node, style, basis );
+		// Spans resolve against the same basis as the Text's own style (a resize scales them too).
+		if ( node.currentText !== undefined && typeof node.currentText !== 'string' ) this.applySpans( node, basis );
 		// Its style's group fade, like its opacity, set again on each layout; gone with the style, gone.
 		if ( style.groupOpacity !== undefined ) node.block.userData.uiGroupOpacity = Math.min( 1, Math.max( 0, style.groupOpacity ) );
 		else if ( node.styledGroup ) delete node.block.userData.uiGroupOpacity;
@@ -1262,17 +1273,32 @@ export class UIRoot implements MountedUI {
 
 	}
 
-	setText(id: string, text: string): void {
+	setText(id: string, text: UIText): void {
 
 		this.setNodeText( this.requireNode( id ), text );
 
 	}
 
-	private setNodeText(node: InternalNode, text: string): void {
+	private setNodeText(node: InternalNode, text: UIText): void {
 
-		if ( node.currentText === text ) return;
-		node.currentText = text;
-		node.block.set( { content: text } );
+		if ( sameText( node.currentText, text ) ) return;
+		node.currentText = typeof text === 'string' ? text : text.map( span => ( { ...span } ) );
+		if ( typeof text === 'string' ) node.block.set( { content: text } );
+		else this.applySpans( node, node.basis ?? this.viewport! );
+
+	}
+
+	/** A Text's spans, each its own style over the Text's, resolved as the Text's own is. */
+	private applySpans(node: InternalNode, basis: UIViewport): void {
+
+		const text = node.currentText;
+		const target = node.block as unknown as { setSpans?: (spans: { content: string; options: Record<string, unknown> }[]) => void };
+		if ( typeof text === 'string' || !text || !target.setSpans ) return;
+		const style = node.resolvedStyle;
+		target.setSpans( text.map( span => ( {
+			content: span.text,
+			options: blockOptions( { ...style, ...span.style }, basis ) as Record<string, unknown>,
+		} ) ) );
 
 	}
 

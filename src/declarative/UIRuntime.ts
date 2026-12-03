@@ -11,6 +11,7 @@ import type {
 	UIAnimationPhase,
 	UIAnimationPlaybackOptions,
 	UIImage,
+	UIText,
 	UIKey,
 	UINode,
 	UIRuntimeNode,
@@ -346,7 +347,7 @@ export class UIRuntime {
 	/** Instantly switches to an image preloaded through the node's `variants` property. */
 	setVariant(id: string, variant: string): void { this.root.setVariant( id, variant ); }
 	/** Replaces the content of a registered text component. */
-	setText(id: string, text: string): void { this.root.setText( id, text ); }
+	setText(id: string, text: UIText): void { this.root.setText( id, text ); }
 	/**
 	 * Merges `patch` into a node's own `style` and reflows the tree
 	 * immediately. For updating a value a caller computed against the real

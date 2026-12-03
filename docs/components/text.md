@@ -46,6 +46,21 @@ registerMSDFText({
 { type: 'Text', text: 'PLAY', style: { height: 64, justifyContent: 'center', textBoxEdge: 'cap' } }
 ```
 
+## Цветные куски (spans)
+
+`text` принимает массив кусков, у каждого может быть свой стиль поверх стиля Text: `color`, `fontSize`, `fontWeight`, `letterSpacing`, `textStrokeWidth`, `textStrokeColor`, `textStrokeExpand`. Раскладываются одной строкой и переносятся вместе. `opacity` и анимации прозрачности действуют на все куски сразу.
+
+```ts
+{
+    type: 'Text', id: 'hint',
+    text: [{ text: 'TAP ' }, { text: 'HERE', style: { color: '#ffd93b', fontSize: 30 } }],
+    style: { fontFamily: 'hud', fontSize: 24, color: '#ffffff' },
+}
+
+ui.setText('hint', [{ text: '3', style: { color: '#ff4d4d' } }, { text: ' MOVES LEFT' }]);
+ui.setText('hint', 'DONE'); // снова обычный текст
+```
+
 ## Динамическое обновление
 
 ```ts

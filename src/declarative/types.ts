@@ -25,6 +25,19 @@ export interface UIAnchorPoint { x: number; y: number }
 export type UIAnchorValue = UIAnchor | UIAnchorPoint;
 
 /** CSS-like layout and visual properties supported by declarative nodes. */
+/** What one run of a Text can look like on its own: over the Text's style. */
+export type UITextSpanStyle = Pick<UIDeclarativeStyle,
+	'color' | 'fontSize' | 'fontWeight' | 'letterSpacing' | 'textStrokeWidth' | 'textStrokeColor' | 'textStrokeExpand'>;
+
+/** One run of a Text in its own style: `[{ text: 'TAP ' }, { text: 'HERE', style: { color: '#ffd93b' } }]`. */
+export interface UITextSpan {
+	text: string;
+	style?: UITextSpanStyle;
+}
+
+/** A Text's content: plain, or runs in their own styles, laid out (and wrapped) as one. */
+export type UIText = string | readonly UITextSpan[];
+
 export interface UIDeclarativeStyle {
 	/** Child layout mode. `flex` is the default; `grid` creates equal responsive cells. */
 	display?: 'flex' | 'grid';
@@ -390,8 +403,8 @@ export interface UIElement {
 	setImage(image: UIImage): void;
 	/** Instantly switches this node to one of its preloaded image variants. */
 	setVariant(variant: string): void;
-	/** Updates this node's text content. */
-	setText(text: string): void;
+	/** Updates this node's text content: plain, or in styled spans. */
+	setText(text: UIText): void;
 	/** Makes this node visible and plays its explicit `enter` animation. */
 	show(): void;
 	/** Plays this node's explicit `exit` animation and then hides it. */
@@ -595,8 +608,8 @@ export interface UINode {
 	responsive?: UIResponsiveStyles;
 	/** Initial image URL or an already-created Three.js texture. */
 	image?: UIImage;
-	/** Initial text content for an opt-in declarative text backend. */
-	text?: string;
+	/** Initial text content for an opt-in declarative text backend: plain, or in styled spans. */
+	text?: UIText;
 	/** Particle simulation used by a `Particles` component. */
 	particles?: UIParticleOptions;
 	/** @deprecated Use `style.fontFamily`. */
@@ -777,8 +790,8 @@ export interface MountedUI {
 	setImage(id: string, image: UIImage): void;
 	/** Switches to a named image declared in `variants`. */
 	setVariant(id: string, variant: string): void;
-	/** Updates the `content` property of a registered text component. */
-	setText(id: string, text: string): void;
+	/** Updates the `content` property of a registered text component: plain, or in styled spans. */
+	setText(id: string, text: UIText): void;
 	/** Registers a handler without putting game logic in the layout descriptor. */
 	onPress(id: string, handler: () => void): void;
 	/** Selects a focusable node and dispatches blur/focus callbacks. */
