@@ -108,6 +108,12 @@ export interface UIDeclarativeStyle {
 	 * start (or middle, or end, as alignItems is center or flex-end). Default `'nowrap'`.
 	 */
 	flexWrap?: 'nowrap' | 'wrap';
+	/**
+	 * `'hidden'`: its children (their text, images, shadows, particles, and theirs) are cut off
+	 * at its content box (inside its padding; square, whatever its borderRadius), drawn and tapped
+	 * alike. Default `'visible'`.
+	 */
+	overflow?: 'visible' | 'hidden';
 	/** Distribution of children along the main axis. */
 	justifyContent?: 'flex-start' | 'flex-end' | 'center' | 'space-between' | 'space-around' | 'space-evenly';
 	/** Alignment of children along the cross axis. */

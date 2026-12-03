@@ -24,6 +24,7 @@
 | `flexDirection` | `row`, `row-reverse`, `column`, `column-reverse` |
 | `flexGrow` | `number`: доля свободного места по главной оси родителя, прибавляемая к своему размеру |
 | `flexWrap` | `nowrap` (по умолчанию) или `wrap`: не влезающие по главной оси дети уходят на следующие строки, `gap` между ними; см. [Flex](../guide/flex.md) |
+| `overflow` | `visible` (по умолчанию) или `hidden`: дети (текст, картинки, тени, частицы) обрезаются по контентной области (внутри padding, прямоугольно, без учёта `borderRadius`); тап по обрезанному мимо |
 | `justifyContent` | `flex-start`, `flex-end`, `center`, `space-between`, `space-around`, `space-evenly` |
 | `alignItems` | `flex-start`, `flex-end`, `center`, `stretch` (дети без своего размера поперёк растягиваются на контентную область минус свои margin) |
 

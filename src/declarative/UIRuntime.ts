@@ -306,6 +306,8 @@ export class UIRuntime {
 		this.root.updateShaders( time );
 		UpdateManager.update();
 		this.root.applyGroupOpacity();
+		// overflow: 'hidden' cuts with clipping planes, which a renderer leaves off by default.
+		if ( this.root.clipping ) this.renderer.localClippingEnabled = true;
 		this.renderer.clearDepth();
 		this.renderer.render( this.scene, this.camera );
 

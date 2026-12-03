@@ -66,3 +66,15 @@
 | `gridTemplateColumns` | Количество колонок |
 | `position: 'absolute'` | Исключает элемент из flex-flow |
 | `top/right/bottom/left` | Привязка к краям родителя |
+
+## Обрезка: `overflow`
+
+`overflow: 'hidden'` обрезает детей по контентной области (внутри padding): текст, картинки, тени, частицы, вложенных детей. Обрезанную часть нельзя тапнуть. Обрезка прямоугольная: скругление `borderRadius` она не повторяет. Рендереру `localClippingEnabled` включает сам `UIRuntime`, как только где-то встречается `overflow: 'hidden'`.
+
+```ts
+{
+    type: 'Panel',
+    style: { width: 300, height: 24, overflow: 'hidden', backgroundColor: '#222' },
+    children: [{ type: 'Panel', id: 'fill', style: { width: 300, height: 24, backgroundColor: '#4caf50' } }],
+} // двигай fill влево — полоска «заполняется»
+```

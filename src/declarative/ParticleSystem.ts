@@ -7,6 +7,7 @@ import {
 	Object3D,
 	PlaneGeometry,
 	ShaderMaterial,
+	type Mesh,
 } from 'three';
 
 import View from '../widgets/View.js';
@@ -187,6 +188,28 @@ export class UIParticleSystem extends View implements UIComponentLifecycle {
 		this.emitting = options.autoplay ?? false;
 		this.particleRenderer = options.renderer?.( capacity ) ?? new UIInstancedParticleRenderer( capacity );
 		this.add( this.particleRenderer.object );
+		this.clipWithBlock( this.particleRenderer.object );
+
+	}
+
+	/** Its renderer's meshes are cut off by an overflow: 'hidden' above, as its block would be. */
+	private clipWithBlock(object: Object3D): void {
+
+		object.traverse( child => {
+
+			const mesh = child as Mesh;
+			if ( !mesh.isMesh ) return;
+			const before = mesh.onBeforeRender;
+			mesh.onBeforeRender = ( ...args: Parameters<Mesh['onBeforeRender']> ) => {
+
+				this.updateClippingPlanes();
+				const planes = this.clippingPlanes?.length ? this.clippingPlanes : null;
+				for ( const material of Array.isArray( mesh.material ) ? mesh.material : [ mesh.material ] ) material.clippingPlanes = planes;
+				before.apply( mesh, args );
+
+			};
+
+		} );
 
 	}
 

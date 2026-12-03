@@ -13,7 +13,7 @@ import UpdateManager from '../components/core/UpdateManager.js';
 import type { BackgroundShader } from '../components/core/MeshUIComponent.js';
 import { resolveDimension } from '../style/dimension.js';
 import { pickBreakpoint } from '../style/breakpoint.js';
-import { marginAcross, paddingAcross, type Edged } from '../utils/block-layout/Edges.js';
+import { marginAcross, paddingAcross, paddingOf, type Edged } from '../utils/block-layout/Edges.js';
 import { getUIComponentFactory, loadUIComponents } from './registry.js';
 import { GsapUIAnimationDriver } from './gsapDriver.js';
 import { UIShadow } from './shadow.js';
@@ -371,6 +371,7 @@ function blockOptions(style: UIDeclarativeStyle, basis: UIViewport, background?:
 		} : {} ),
 		...( style.flexDirection ? { contentDirection: style.flexDirection } : {} ),
 		...( style.flexWrap ? { flexWrap: style.flexWrap } : {} ),
+		...( style.overflow ? { hiddenOverflow: style.overflow === 'hidden' } : {} ),
 		...( style.justifyContent ? { justifyContent: JUSTIFY[ style.justifyContent as keyof typeof JUSTIFY ] ?? style.justifyContent } : {} ),
 		...( style.alignItems ? { alignItems: ALIGN[ style.alignItems as keyof typeof ALIGN ] ?? style.alignItems } : {} ),
 		...( style.backgroundColor !== undefined ? { backgroundColor: new Color( style.backgroundColor ) } : {} ),
@@ -489,6 +490,9 @@ export class UIRoot implements MountedUI {
 
 	/** True when some node reacts to pointerEnter/pointerLeave, so hover needs hit-testing. */
 	get hasHoverHandlers(): boolean { return this.hoverNodeCount > 0; }
+
+	/** Some node's style has had overflow: 'hidden': the renderer must clip (UIRuntime turns it on). */
+	clipping = false;
 
 	/** True while a pointer press that started on a UI node is held. */
 	get isPressing(): boolean { return this.pressed !== undefined; }
@@ -876,6 +880,7 @@ export class UIRoot implements MountedUI {
 		const breakpoint = pickBreakpoint( this.viewport! );
 		const style = this.styleOf( node );
 		node.resolvedStyle = style;
+		if ( style.overflow === 'hidden' ) this.clipping = true;
 		node.block.autoLayout = style.position !== 'absolute' && !node.runtimePosition && node.parent?.resolvedStyle.display !== 'grid';
 		const left = resolve( style.left, basis.w, basis.s );
 		const right = resolve( style.right, basis.w, basis.s );
@@ -1707,6 +1712,16 @@ export class UIRoot implements MountedUI {
 
 	private hit(node: InternalNode, x: number, y: number): boolean {
 
+		// Not where an overflow: 'hidden' above cuts it off.
+		for ( let clip = node.parent; clip; clip = clip.parent ) {
+
+			if ( clip.resolvedStyle.overflow !== 'hidden' ) continue;
+			const at = clip.block.worldToLocal( this.hitPoint.set( x, y, 0 ) );
+			const box = clip.block as unknown as Edged;
+			if ( at.x < -clip.size.w / 2 + paddingOf( box, 'Left' ) || at.x > clip.size.w / 2 - paddingOf( box, 'Right' )
+				|| at.y < -clip.size.h / 2 + paddingOf( box, 'Bottom' ) || at.y > clip.size.h / 2 - paddingOf( box, 'Top' ) ) return false;
+
+		}
 		const local = node.block.worldToLocal( this.hitPoint.set( x, y, 0 ) );
 		const slop = node.descriptor.hitSlop;
 		if ( slop === undefined ) return Math.abs( local.x ) <= node.size.w / 2 && Math.abs( local.y ) <= node.size.h / 2;
