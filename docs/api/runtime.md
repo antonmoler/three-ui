@@ -57,7 +57,30 @@ ui.animate('play-now', 'success');
 | `focus(id)` / `clearFocus()` | Управляет активным focusable-элементом |
 | `keyDown(key)` | Передаёт клавишу из native wrapper или теста |
 | `get(id)` | Возвращает runtime node и underlying Three.js Block |
+| `element(id)` | Контроллер узла: `setPosition`, `moveTo`, `attachTo`, `resetPosition`, `timeline()`, `tapOn()` |
 | `dispose()` | Снимает listeners/observer, останавливает анимации и освобождает ресурсы UI |
+
+## Позиция из кода и таймлайны
+
+`element(id).setPosition(...)` / `moveTo(...)` / `attachTo(...)` ставят узел туда, куда сказал код, и он остаётся там через relayout и resize (absolute и flow-узлы одинаково). `resetPosition()` возвращает его туда, куда кладёт стиль.
+
+```ts
+const hand = ui.element('hand');
+hand.timeline()
+    .from({ x: '50%', y: '110%', space: 'viewport' })
+    .together(t => t.toTarget('play', { duration: 0.45 }).animate('fadeIn')) // параллельно
+    .attachTo({ target: 'play' })
+    .loop()                      // всё ниже повторяется, intro выше — один раз
+    .waitFor(0.6)
+    .animate('tapDown')
+    .animate('tapUp')
+    .play();
+
+// То же одной строкой: рука выезжает снизу и жмёт кнопку, кнопка проседает вместе с пальцем.
+hand.tapOn('play', { selfAnchor: { x: 0.3, y: 0.1 }, targetPress: ['handDown', 'handUp'] });
+```
+
+`together(build)` — шаги стартуют разом, следующий ждёт самый длинный (одна анимация на узел: вторая на том же узле прервёт первую). `loop()` — intro + бесконечный хвост; `repeat()` — повтор всего.
 
 `hide` подходит для обычной видимости. `deactivate` нужен модалкам и тяжёлым веткам: после exit они перестают участвовать в рендере, shader update и hit testing.
 

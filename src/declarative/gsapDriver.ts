@@ -116,7 +116,14 @@ function createProxy(entry: ProxyEntry): TweenProxy {
 
 	const context = entry.context;
 	return {
-		get opacity() { return context.block.getBackgroundOpacity(); },
+		// The node's opacity: its background's, over what share of it the background takes; with no
+		// background (a bare Text), its letters'.
+		get opacity() {
+
+			const factor = context.backgroundOpacity ?? 1;
+			return factor > 0 ? context.block.getBackgroundOpacity() / factor : context.block.getFontOpacity();
+
+		},
 		// Declarative Text renders its glyphs through a child MSDF material while
 		// Image/Panel render through the block background. Treat abstract opacity
 		// as node opacity and update both channels, so identical enter/exit specs
@@ -126,10 +133,11 @@ function createProxy(entry: ProxyEntry): TweenProxy {
 		set opacity(value: number) {
 
 			const target = context.block as unknown as OpacityTarget;
-			if ( target.backgroundOpacity !== value ) {
+			const background = value * ( context.backgroundOpacity ?? 1 );
+			if ( target.backgroundOpacity !== background ) {
 
-				target.backgroundOpacity = value;
-				target.backgroundUniforms.u_opacity.value = value;
+				target.backgroundOpacity = background;
+				target.backgroundUniforms.u_opacity.value = background;
 
 			}
 			if ( !entry.hasText ) target.fontOpacity = value;

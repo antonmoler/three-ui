@@ -1,3 +1,4 @@
+import { marginOf, type Side } from './Edges';
 import type { LayoutContainerBox, SizeMethod } from './types';
 
 export const ROW = 'row';
@@ -16,12 +17,17 @@ export function contentDirection(container: LayoutContainerBox, DIRECTION: strin
 	let childGetSize: SizeMethod = 'getWidth';
 	let axisPrimary: 'x' | 'y' = 'x';
 	let axisSecondary: 'x' | 'y' = 'y';
+	// The sides a child's margin comes before and after it, in the order children are laid.
+	let leading: Side = DIRECTION === ROW_REVERSE ? 'Right' : 'Left';
+	let trailing: Side = DIRECTION === ROW_REVERSE ? 'Left' : 'Right';
 
 	if ( DIRECTION.indexOf( COLUMN ) === 0 ) {
 
 		childGetSize = 'getHeight';
 		axisPrimary = 'y';
 		axisSecondary = 'x';
+		leading = DIRECTION === COLUMN_REVERSE ? 'Bottom' : 'Top';
+		trailing = DIRECTION === COLUMN_REVERSE ? 'Top' : 'Bottom';
 
 	}
 
@@ -32,10 +38,9 @@ export function contentDirection(container: LayoutContainerBox, DIRECTION: strin
 
 		const CHILD_ID = child.id;
 		const CHILD_SIZE = child[ childGetSize ]();
-		const CHILD_MARGIN = child.margin || 0;
 
 		if ( i > 0 ) accu += GAP * REVERSE;
-		accu += CHILD_MARGIN * REVERSE;
+		accu += marginOf( child, leading ) * REVERSE;
 
 		container.childrenPos[ CHILD_ID ] = {
 			[ axisPrimary ]: accu + ( ( CHILD_SIZE / 2 ) * REVERSE ),
@@ -43,7 +48,7 @@ export function contentDirection(container: LayoutContainerBox, DIRECTION: strin
 		} as { x: number; y: number };
 
 		// update accu for next children
-		accu += ( REVERSE * ( CHILD_SIZE + CHILD_MARGIN ) );
+		accu += ( REVERSE * ( CHILD_SIZE + marginOf( child, trailing ) ) );
 
 	}
 

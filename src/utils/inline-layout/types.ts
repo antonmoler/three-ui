@@ -1,6 +1,6 @@
 /**
  * The shape of one laid-out glyph/inline element, as it flows through
- * Whitespace.ts, TextAlign.ts, InlineManager, TextManager and MSDFGlyph —
+ * Whitespace.ts, TextAlign.ts, InlineManager, TextManager and MSDFText —
  * a single shared type instead of each of those declaring its own
  * slightly-different (and silently incompatible) version.
  */
@@ -17,7 +17,7 @@ export interface Glyph {
 	lineHeight?: number;
 	lineBase?: number;
 	lineBreak?: 'mandatory' | 'possible';
-	/** The font size this glyph's dimensions were computed at (MSDFGlyph reads this for whitespace placeholder placement). */
+	/** The font size this glyph's dimensions were computed at (the size the glyph was measured at). */
 	fontSize?: number;
 	[ key: string ]: unknown;
 }

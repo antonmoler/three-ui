@@ -20,6 +20,7 @@ export default defineConfig( {
 				style: resolve( __dirname, 'src/style/index.ts' ),
 				'msdf-text': resolve( __dirname, 'src/text/msdf/index.ts' ),
 				vite: resolve( __dirname, 'src/vite/index.ts' ),
+				testing: resolve( __dirname, 'src/testing/index.ts' ),
 			},
 			formats: [ 'es' ],
 		},

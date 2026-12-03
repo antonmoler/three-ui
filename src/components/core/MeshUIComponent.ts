@@ -4,6 +4,7 @@ import FontLibrary from './FontLibrary.js';
 import UpdateManager, { type UpdatableComponent } from './UpdateManager.js';
 
 import DEFAULTS from '../../utils/Defaults.js';
+import { paddingOf, type Edged } from '../../utils/block-layout/Edges';
 import type { Constructor } from '../../utils/mix';
 import type { FontJSON } from './font-types';
 
@@ -74,10 +75,25 @@ export interface MeshUIOptions {
 	bestFit?: string;
 	width?: number;
 	height?: number;
+	/** Spacing inside every side; `paddingTop` and the rest override one side. */
 	padding?: number;
+	paddingTop?: number;
+	paddingRight?: number;
+	paddingBottom?: number;
+	paddingLeft?: number;
 	letterSpacing?: number;
 	interLine?: number;
+	/** Spacing outside every side, in a flex parent; `marginTop` and the rest override one side. */
 	margin?: number;
+	marginTop?: number;
+	marginRight?: number;
+	marginBottom?: number;
+	marginLeft?: number;
+	/**
+	 * What of its text a block places by `justifyContent`: its line boxes (`'line'`, the default),
+	 * or its capitals (`'cap'`): centred, they look centred, whatever room the font leaves above them.
+	 */
+	textBoxEdge?: 'line' | 'cap';
 	/** Space between consecutive flex children along `contentDirection` (not before the first or after the last). */
 	gap?: number;
 	contentDirection?: string;
@@ -300,15 +316,15 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 
 				if ( this.isBlock && this.parentUI.getHiddenOverflow() ) {
 
-					const parentBox = this.parentUI as unknown as { getHeight(): number; getWidth(): number; padding?: number };
-					const yLimit = ( parentBox.getHeight() / 2 ) - ( parentBox.padding || 0 );
-					const xLimit = ( parentBox.getWidth() / 2 ) - ( parentBox.padding || 0 );
+					const parentBox = this.parentUI as unknown as Edged & { getHeight(): number; getWidth(): number };
+					const halfHeight = parentBox.getHeight() / 2, halfWidth = parentBox.getWidth() / 2;
 
+					// Its content box: each side in by that side's padding.
 					const newPlanes = [
-						new Plane( new Vector3( 0, 1, 0 ), yLimit ),
-						new Plane( new Vector3( 0, -1, 0 ), yLimit ),
-						new Plane( new Vector3( 1, 0, 0 ), xLimit ),
-						new Plane( new Vector3( -1, 0, 0 ), xLimit )
+						new Plane( new Vector3( 0, 1, 0 ), halfHeight - paddingOf( parentBox, 'Bottom' ) ),
+						new Plane( new Vector3( 0, -1, 0 ), halfHeight - paddingOf( parentBox, 'Top' ) ),
+						new Plane( new Vector3( 1, 0, 0 ), halfWidth - paddingOf( parentBox, 'Left' ) ),
+						new Plane( new Vector3( -1, 0, 0 ), halfWidth - paddingOf( parentBox, 'Right' ) )
 					];
 
 					newPlanes.forEach( plane => {
@@ -852,6 +868,10 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 					case 'width':
 					case 'height':
 					case 'padding':
+					case 'paddingTop':
+					case 'paddingRight':
+					case 'paddingBottom':
+					case 'paddingLeft':
 						if ( this.isInlineBlock || ( this.isBlock && this.getBestFit() != 'none' ) ) parsingNeedsUpdate = true;
 						ownLayoutNeedsUpdate = true;
 						self[ prop ] = value;
@@ -870,6 +890,11 @@ export default function MeshUIComponent<TBase extends Constructor<Object3D>>(Bas
 						break;
 
 					case 'margin':
+					case 'marginTop':
+					case 'marginRight':
+					case 'marginBottom':
+					case 'marginLeft':
+					case 'textBoxEdge':
 					case 'gap':
 					case 'contentDirection':
 					case 'justifyContent':

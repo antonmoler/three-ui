@@ -88,16 +88,44 @@ type SequenceStep =
 	| { type: 'animate'; name: UIAnimationPhase }
 	| { type: 'wait'; duration: number }
 	| { type: 'call'; callback: () => void }
-	| { type: 'playShader' | 'stopShader'; name: string };
+	| { type: 'playShader' | 'stopShader'; name: string }
+	| { type: 'attach'; position: UIPosition }
+	| { type: 'together'; steps: SequenceStep[] };
+
+/** How `tapOn` brings a hand (or any pointer) to a target and presses it. */
+export interface UITapOptions {
+	/** Where it comes in from. Defaults to below the screen's bottom middle. */
+	from?: UIPosition;
+	/** Point of the target it taps. Defaults to its centre. */
+	anchor?: UIAnchorValue;
+	/** Its own point put there: the fingertip. Defaults to its centre. */
+	selfAnchor?: UIAnchorValue;
+	/** Moves it on from the tapped point, screen pixels: x right, y down. */
+	offset?: { x?: number; y?: number };
+	/** Seconds the way in takes. Defaults to `0.45`. */
+	duration?: number;
+	/** Ease of the way in. Defaults to `power2.out`. */
+	ease?: string;
+	/** Seconds between taps. Defaults to `0.6`. */
+	pause?: number;
+	/** Its own animations for pressing and letting go. Defaults to `['tapDown', 'tapUp']`. */
+	press?: [ down: UIAnimationPhase, up: UIAnimationPhase ];
+	/** The target's, played at the same moments, so it goes down with the fingertip. None by default. */
+	targetPress?: [ down: UIAnimationPhase, up: UIAnimationPhase ];
+	/** Played as it sets off, alongside the way in: one making it visible, say. */
+	arrive?: UIAnimationPhase;
+}
 
 /** Reusable synchronous sequence for movement, named animations, shaders and callbacks. */
 export class UIElementTimeline {
 
-	private readonly steps: SequenceStep[] = [];
+	/** @internal Read by `together()` from the timeline it builds. */
+	readonly steps: SequenceStep[] = [];
 	private index = 0;
 	private generation = 0;
 	private repeating = false;
-	private wait?: gsap.core.Tween;
+	private loopStart = 0;
+	private readonly waits = new Set<gsap.core.Tween>();
 
 	constructor(private readonly element: UIElementController) {}
 
@@ -116,7 +144,24 @@ export class UIElementTimeline {
 	call(callback: () => void): this { this.steps.push( { type: 'call', callback } ); return this; }
 	playShader(name: string): this { this.steps.push( { type: 'playShader', name } ); return this; }
 	stopShader(name: string): this { this.steps.push( { type: 'stopShader', name } ); return this; }
-	repeat(value = true): this { this.repeating = value; return this; }
+	/** Keeps it on `position` from here on, through every relayout and resize, until another move. */
+	attachTo(position: UIPosition): this { this.steps.push( { type: 'attach', position } ); return this; }
+	/**
+	 * Steps that start at once and all end before the next one: a move while it fades in, a
+	 * press on the hand while one on its button. One move to a group (a second one replaces it).
+	 */
+	together(build: (steps: UIElementTimeline) => unknown): this {
+
+		const group = new UIElementTimeline( this.element );
+		build( group );
+		this.steps.push( { type: 'together', steps: group.steps } );
+		return this;
+
+	}
+	/** Plays the whole sequence again whenever it ends. */
+	repeat(value = true): this { this.repeating = value; this.loopStart = 0; return this; }
+	/** What comes after this plays over and over, once what comes before it (an intro) has played once. */
+	loop(): this { this.repeating = true; this.loopStart = this.steps.length; return this; }
 
 	play(): this {
 
@@ -134,8 +179,8 @@ export class UIElementTimeline {
 	stop(): this {
 
 		this.generation++;
-		this.wait?.kill();
-		this.wait = undefined;
+		for ( const wait of this.waits ) wait.kill();
+		this.waits.clear();
 		this.element.stopMotion();
 		this.element.unregisterTimeline( this );
 		return this;
@@ -147,17 +192,24 @@ export class UIElementTimeline {
 		if ( generation !== this.generation ) return;
 		if ( this.index >= this.steps.length ) {
 
-			if ( !this.repeating || this.steps.length === 0 ) return;
-			this.index = 0;
+			// An empty loop would spin on the spot.
+			if ( !this.repeating || this.loopStart >= this.steps.length ) return;
+			this.index = this.loopStart;
 
 		}
-		const step = this.steps[ this.index++ ]!;
+		this.run( this.steps[ this.index++ ]!, generation, () => this.next( generation ) );
+
+	}
+
+	/** Starts one step; `done` runs once, when it ends (at once for an instant one). */
+	private run(step: SequenceStep, generation: number, then: () => void): void {
+
 		let advanced = false;
 		const done = (): void => {
 
-			if ( advanced ) return;
+			if ( advanced || generation !== this.generation ) return;
 			advanced = true;
-			this.next( generation );
+			then();
 
 		};
 		switch ( step.type ) {
@@ -165,13 +217,28 @@ export class UIElementTimeline {
 			case 'show': this.element.show(); done(); break;
 			case 'hide': this.element.hide(); done(); break;
 			case 'position': this.element.setPosition( step.position ); done(); break;
+			case 'attach': this.element.attachTo( step.position ); done(); break;
 			case 'move': this.element.runMove( step.position, step.options, done ); break;
 			// An interrupted step (another animation on the node) still advances, so loops never stall.
 			case 'animate': this.element.animate( step.name, { onComplete: done, onInterrupt: done } ); break;
-			case 'wait': this.wait = gsap.delayedCall( step.duration, done ); break;
+			case 'wait': {
+
+				const wait = gsap.delayedCall( step.duration, () => { this.waits.delete( wait ); done(); } );
+				this.waits.add( wait );
+				break;
+
+			}
 			case 'call': step.callback(); done(); break;
 			case 'playShader': this.element.playShader( step.name ); done(); break;
 			case 'stopShader': this.element.stopShader( step.name ); done(); break;
+			case 'together': {
+
+				let left = step.steps.length;
+				if ( left === 0 ) { done(); break; }
+				for ( const inner of step.steps ) this.run( inner, generation, () => { if ( --left === 0 ) done(); } );
+				break;
+
+			}
 
 		}
 
@@ -224,6 +291,16 @@ export class UIElementController implements UIElement {
 
 	}
 
+	/** Back where its style lays it out: undoes setPosition / moveTo / attachTo. */
+	resetPosition(): this {
+
+		this.detach();
+		this.stopMotion();
+		this.runtime.root.clearRuntimePosition( this.id );
+		return this;
+
+	}
+
 	detach(): this {
 
 		this.attachment = undefined;
@@ -235,6 +312,40 @@ export class UIElementController implements UIElement {
 	timeline(): UIElementTimeline {
 
 		return new UIElementTimeline( this );
+
+	}
+
+	/**
+	 * A tutorial hand's tap: shows it, flies it in (from below the screen by default) to a target,
+	 * keeps it there through resizes, and taps over and over, its target going down and up with it
+	 * (`targetPress`). Returns the playing timeline: `stop()` it, or hide the hand, to end it.
+	 */
+	tapOn(target: string, options: UITapOptions = {}): UIElementTimeline {
+
+		const at: UITargetPosition = { target, anchor: options.anchor ?? 'center', selfAnchor: options.selfAnchor, offset: options.offset };
+		const [ down, up ] = options.press ?? [ 'tapDown', 'tapUp' ];
+		const press = ( hand: UIAnimationPhase, button: UIAnimationPhase | undefined ) => ( steps: UIElementTimeline ) => {
+
+			steps.animate( hand );
+			if ( button ) steps.call( () => this.runtime.animate( target, button ) );
+
+		};
+		const arrive = options.arrive;
+		return this.timeline()
+			.from( options.from ?? { x: '50%', y: '110%', space: 'viewport', selfAnchor: options.selfAnchor } )
+			.show()
+			.together( steps => {
+
+				steps.to( at, { duration: options.duration ?? 0.45, ease: options.ease ?? 'power2.out' } );
+				if ( arrive ) steps.animate( arrive );
+
+			} )
+			.attachTo( at )
+			.loop()
+			.waitFor( options.pause ?? 0.6 )
+			.together( press( down, options.targetPress?.[ 0 ] ) )
+			.together( press( up, options.targetPress?.[ 1 ] ) )
+			.play();
 
 	}
 

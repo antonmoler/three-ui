@@ -83,6 +83,11 @@
       "types": "./dist/vite/index.d.ts",
       "import": "./dist/vite.js"
     },
+    "./testing": {
+      "source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing.js"
+    },
     "./vite/client": {
       "types": "./dist/client.d.ts"
     },

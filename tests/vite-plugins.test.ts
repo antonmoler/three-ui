@@ -7,6 +7,7 @@ import { build, type Rollup } from 'vite';
 
 import { fontSignature, msdfFontPlugin } from '../src/vite/msdfFontPlugin.js';
 import { resolveImageRequest, uiAtlasPlugin } from '../src/vite/uiAtlasPlugin.js';
+import { isInsideOut, turnInsideOut } from '../src/vite/ttfFontGenerator.js';
 
 const FONT = new URL( '../examples/fonts/Roboto.ttf', import.meta.url );
 
@@ -170,6 +171,51 @@ describe( 'MSDF font plugin queue', () => {
 		expect( await plugin.load( '\0three-ui-msdf-font:hud' ) ).toContain( 'import family from' );
 
 	}, 30_000 );
+
+} );
+
+describe( 'MSDF font sources', () => {
+
+	test( 'a pre-built JSON font with no characters and nothing to scan keeps every glyph', async () => {
+
+		const root = path.join( fixture, 'prebuilt' );
+		await mkdir( root, { recursive: true } );
+		const glyph = ( char: string, x: number ) => ( { id: char.charCodeAt( 0 ), char, x, y: 0, width: 8, height: 8, xoffset: 0, yoffset: 0, xadvance: 9, page: 0 } );
+		await writeFile( path.join( root, 'font.json' ), JSON.stringify( {
+			pages: [ 'font.png' ], info: { face: 'x', size: 8, charset: 'ABC' }, common: { lineHeight: 10, base: 8, scaleW: 32, scaleH: 8, pages: 1 },
+			chars: [ glyph( 'A', 0 ), glyph( 'B', 10 ), glyph( 'C', 20 ) ], kernings: [],
+		} ) );
+		await png( path.join( root, 'font.png' ), 32, { r: 0, g: 0, b: 0 } );
+		const plugin = msdfFontPlugin( { report: false, fonts: { hud: { source: 'font.json', texture: 'font.png' } } } );
+		plugin.configResolved( { root, cacheDir: path.join( root, '.cache' ), command: 'serve', logger: { info() {}, warn() {}, error() {} } } );
+		await plugin.buildStart.call( { addWatchFile() {} } );
+		const fontDirectory = path.join( root, '.cache', 'three-ui-msdf-font' );
+		const json = ( await readdir( fontDirectory ) ).find( name => name.endsWith( '.json' ) )!;
+		const font = JSON.parse( await readFile( path.join( fontDirectory, json ), 'utf8' ) );
+		expect( font.chars.map( ( c: { char: string } ) => c.char ).sort().join( '' ) ).toBe( 'ABC' );
+
+	}, 30_000 );
+
+	test( 'an unknown virtual font names the ones configured', () => {
+
+		const plugin = msdfFontPlugin( { report: false, fonts: { hud: { source: 'fonts/hud.ttf', characters: '0' } } } );
+		plugin.configResolved( { root: fixture, cacheDir: path.join( fixture, '.cache' ), command: 'serve', logger: { info() {}, warn() {}, error() {} } } );
+		expect( () => plugin.resolveId( 'virtual:three-ui-font/title' ) ).toThrow( /"title" \(configured: "hud"\)/ );
+
+	} );
+
+	test( 'a field that came out inside out is found, and turned over', () => {
+
+		// 2×2 glyphs, RGB: corners read their distance's median.
+		const glyph = ( value: number ) => ( { input: Buffer.alloc( 12, value ), raw: { width: 2, height: 2, channels: 3 } } );
+		expect( isInsideOut( [ glyph( 0 ), glyph( 10 ) ] ) ).toBeFalse();
+		const inverted = [ glyph( 255 ), glyph( 240 ) ];
+		expect( isInsideOut( inverted ) ).toBeTrue();
+		for ( const g of inverted ) turnInsideOut( g.input, 3 );
+		expect( [ ...inverted[ 1 ]!.input ] ).toEqual( Array( 12 ).fill( 15 ) );
+		expect( isInsideOut( inverted ) ).toBeFalse();
+
+	} );
 
 } );
 

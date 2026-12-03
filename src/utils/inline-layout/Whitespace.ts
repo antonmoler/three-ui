@@ -29,7 +29,7 @@ export const PRE_WRAP = 'pre-wrap';
 export type WhitespaceValue = typeof NORMAL | typeof NOWRAP | typeof PRE | typeof PRE_LINE | typeof PRE_WRAP;
 
 /** Alias kept for this file's own readability — same shared shape every
- *  inline-layout module (TextAlign/InlineManager/TextManager/MSDFGlyph) uses. */
+ *  inline-layout module (TextAlign/InlineManager/TextManager/MSDFText) uses. */
 export type Inline = Glyph;
 
 export interface BreakOptions {

@@ -8,10 +8,9 @@ import { anchorBottomReal, anchorTopReal, anchorBelowScreenReal, type EdgeBasis 
 /**
  * RN-`StyleSheet`-flavoured style for a `Block`. NOT a full RN/CSS clone —
  * only what maps onto what `Block.set()` really supports: a single scalar
- * `margin`/`padding` per Block, no separate per-side values. So there's
- * deliberately no `marginTop`/`paddingHorizontal` here — asymmetric spacing
- * still needs either a real flex `margin` on a row/column child (a genuine
- * flex relationship) or a manual `.position` nudge.
+ * `margin`/`padding` on every side, and `marginTop`, `paddingLeft` and the
+ * rest for one side each (top and bottom resolved against basis `h`, left and
+ * right against `w`). No `paddingHorizontal`-style shorthands.
  *
  * `flexDirection`/`justifyContent`/`alignItems` use RN's own value spelling
  * (`'flex-start'`/`'flex-end'` etc.) and get translated to this library's
@@ -31,9 +30,18 @@ export interface UIStyle {
 	width?: Dimension;
 	height?: Dimension;
 	/** Same `Dimension` convention as `width`/`height`, resolved against basis
-	 *  `h`. `Block` applies this on every side (single scalar, no per-side values). */
+	 *  `h`, on every side. */
 	margin?: Dimension;
 	padding?: Dimension;
+	/** One side's, over `margin`/`padding`: top and bottom of basis `h`, left and right of `w`. */
+	marginTop?: Dimension;
+	marginRight?: Dimension;
+	marginBottom?: Dimension;
+	marginLeft?: Dimension;
+	paddingTop?: Dimension;
+	paddingRight?: Dimension;
+	paddingBottom?: Dimension;
+	paddingLeft?: Dimension;
 	/** RN's `flexDirection` — spelled identically, this library uses the same words. */
 	flexDirection?: 'row' | 'row-reverse' | 'column' | 'column-reverse';
 	/** RN's `justifyContent` spelling; mapped onto this library's 'start'/'end'. */
@@ -135,6 +143,12 @@ export function applyStyle(block: Block, style: UIStyle, basis: StyleBasis): { w
 	if ( height !== undefined ) opts.height = height;
 	if ( style.margin !== undefined ) opts.margin = resolveDimension( style.margin, b.h, b.s );
 	if ( style.padding !== undefined ) opts.padding = resolveDimension( style.padding, b.h, b.s );
+	for ( const kind of [ 'margin', 'padding' ] as const ) for ( const side of [ 'Top', 'Right', 'Bottom', 'Left' ] as const ) {
+
+		const value = style[ `${ kind }${ side }` ];
+		if ( value !== undefined ) opts[ `${ kind }${ side }` ] = resolveDimension( value, side === 'Top' || side === 'Bottom' ? b.h : b.w, b.s );
+
+	}
 	if ( style.flexDirection !== undefined ) opts.contentDirection = style.flexDirection;
 	if ( style.justifyContent !== undefined ) opts.justifyContent = JUSTIFY_CONTENT[ style.justifyContent ];
 	if ( style.alignItems !== undefined ) opts.alignItems = ALIGN_ITEMS[ style.alignItems ];

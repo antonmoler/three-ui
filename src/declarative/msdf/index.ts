@@ -27,7 +27,12 @@ function resolveFont(descriptor: UINode): UIFontResource {
 	if ( !requested ) throw new TypeError( `Declarative Text "${ descriptor.id ?? '<anonymous>' }" requires style.fontFamily` );
 	if ( typeof requested !== 'string' ) return requested;
 	const font = fonts.get( requested );
-	if ( !font ) throw new Error( `Unknown declarative font "${ requested }"` );
+	if ( !font ) {
+
+		const known = [ ...fonts.keys() ].map( name => `"${ name }"` ).join( ', ' ) || 'none';
+		throw new Error( `Unknown declarative font "${ requested }" (registered: ${ known }). Register it with registerMSDFText({ ${ requested }: ... }) or registerMSDFFonts() before the UI is built.` );
+
+	}
 	return font;
 
 }
@@ -35,7 +40,7 @@ function resolveFont(descriptor: UINode): UIFontResource {
 /** Block options mirrored onto the glyph label. */
 const TEXT_KEYS = [
 	'content', 'fontSize', 'fontColor', 'fontOpacity', 'fontWeight',
-	'fontOutlineWidth', 'fontOutlineColor', 'textAlign', 'letterSpacing',
+	'fontOutlineWidth', 'fontOutlineExpand', 'fontOutlineColor', 'textAlign', 'letterSpacing',
 ] as const;
 
 class DeclarativeMSDFText extends Block {

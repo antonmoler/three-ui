@@ -30,7 +30,11 @@ export interface UIDeclarativeStyle {
 	display?: 'flex' | 'grid';
 	/** Number of equal columns when `display` is `grid`. Defaults to `1`. */
 	gridTemplateColumns?: number;
-	/** Space between grid cells. Number = scaled design px; `px` = fixed CSS px; percentage = parent width. */
+	/**
+	 * Space between flex children along `flexDirection` (none before the first or after the last), or between
+	 * grid cells. Number = scaled design px; `px` = fixed CSS px; percentage = this node's own width (row, grid)
+	 * or height (column).
+	 */
 	gap?: Dimension;
 	/** Node width. Number = scaled design px; `px` = fixed CSS px; percentage = parent width. */
 	width?: Dimension;
@@ -46,10 +50,20 @@ export interface UIDeclarativeStyle {
 	maxHeight?: Dimension;
 	/** Width divided by height. Used to infer a missing width or height. */
 	aspectRatio?: number;
-	/** Outer spacing used by the parent flex layout. */
+	/** Outer spacing used by the parent flex layout, on every side. Percentages: of the viewport height. */
 	margin?: Dimension;
-	/** Inner spacing between this node's edges and its children. */
+	/** One side's margin, over `margin`. Percentages: of the viewport height (top, bottom) or width (left, right). */
+	marginTop?: Dimension;
+	marginRight?: Dimension;
+	marginBottom?: Dimension;
+	marginLeft?: Dimension;
+	/** Inner spacing between this node's edges and its children (or its text), on every side. */
 	padding?: Dimension;
+	/** One side's padding, over `padding`: uneven, it moves the content off the middle. Percentages as for `marginTop`. */
+	paddingTop?: Dimension;
+	paddingRight?: Dimension;
+	paddingBottom?: Dimension;
+	paddingLeft?: Dimension;
 	/** `absolute` removes the node from its parent's flex layout. */
 	position?: 'relative' | 'absolute';
 	/** Distance from the parent's left edge. Use `20px` for an unscaled screen-pixel inset. */
@@ -76,8 +90,16 @@ export interface UIDeclarativeStyle {
 	alignItems?: 'flex-start' | 'flex-end' | 'center' | 'stretch';
 	/** Background color accepted by `THREE.Color`, for example `0xff00aa` or `'#ff00aa'`. */
 	backgroundColor?: string | number;
-	/** Background/image opacity from `0` (transparent) to `1` (opaque). */
+	/**
+	 * Node opacity from `0` (transparent) to `1` (opaque): its background or image, and its text.
+	 * Animating `opacity` fades the same.
+	 */
 	opacity?: number;
+	/**
+	 * The background's own opacity, multiplied by `opacity` (so a fade still fades it). A `Text`
+	 * draws no background unless it has `backgroundColor` or this.
+	 */
+	backgroundOpacity?: number;
 	/** How an image texture maps into its resolved box. Defaults to `stretch`. */
 	imageFit?: 'stretch' | 'contain' | 'cover';
 	/** Border color accepted by `THREE.Color`. */
@@ -104,6 +126,18 @@ export interface UIDeclarativeStyle {
 	textStrokeWidth?: number;
 	/** MSDF outline color accepted by `THREE.Color`. */
 	textStrokeColor?: string | number;
+	/**
+	 * Extra room for a thick outline, in font-atlas texels: past the font's distance field the
+	 * outline is cut off flat and ragged. Raise it (2–4) until a thick stroke comes out round.
+	 */
+	textStrokeExpand?: number;
+	/**
+	 * What of the text `justifyContent` places in its box: its line boxes (`'line'`, the default:
+	 * a font's room above its capitals makes centred text look low) or its capitals (`'cap'`:
+	 * centred caps look centred; at `flex-start` their tops touch the top, at `flex-end` the last
+	 * baseline touches the bottom). Like CSS `text-box-edge: cap`.
+	 */
+	textBoxEdge?: 'line' | 'cap';
 }
 
 /**
@@ -621,6 +655,11 @@ export interface UIAnimationContext {
 	baseY: number;
 	/** Normalized pivot kept fixed while scale and rotation change. */
 	transformOrigin?: UIAnchorPoint;
+	/**
+	 * What the background's opacity is of the node's animated `opacity` (style.backgroundOpacity;
+	 * `0` for a Text without a background). Defaults to `1`.
+	 */
+	backgroundOpacity?: number;
 }
 
 /** Pluggable animation backend used by `UIRoot`. */

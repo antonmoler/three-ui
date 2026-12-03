@@ -106,6 +106,8 @@ export async function generateTTFFont(
 		};
 
 	} ) );
+	// Outlines wound the other way round (some fonts, Pusab among them) give a field inside out.
+	if ( isInsideOut( composites ) ) for ( const glyph of composites ) turnInsideOut( glyph.input, glyph.raw.channels );
 	await writeFileAtomic( textureFile, await sharp( {
 		create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
 	} ).composite( composites ).png( { compressionLevel: 9, adaptiveFiltering: true } ).toBuffer() );
@@ -160,5 +162,55 @@ export async function generateTTFFont(
 			kernings,
 		},
 	};
+
+}
+
+interface RawGlyph {
+	input: Buffer;
+	raw: { width: number; height: number; channels: number };
+}
+
+/** The median of a pixel's three channels: its signed distance, `> 127` inside the shape. */
+function distanceAt(glyph: RawGlyph, x: number, y: number): number {
+
+	const at = ( y * glyph.raw.width + x ) * glyph.raw.channels;
+	const [ r, g, b ] = [ glyph.input[ at ]!, glyph.input[ at + 1 ]!, glyph.input[ at + 2 ]! ];
+	return Math.max( Math.min( r, g ), Math.min( Math.max( r, g ), b ) );
+
+}
+
+/**
+ * Whether a field came out inside out: a glyph's corners are outside its shape (the generator
+ * pads every glyph), so most of them read "outside". In an inverted field most read "inside".
+ */
+export function isInsideOut(glyphs: RawGlyph[]): boolean {
+
+	let inside = 0, corners = 0;
+	for ( const glyph of glyphs ) {
+
+		const { width, height, channels } = glyph.raw;
+		if ( channels < 3 || width < 2 || height < 2 ) continue;
+		for ( const [ x, y ] of [ [ 0, 0 ], [ width - 1, 0 ], [ 0, height - 1 ], [ width - 1, height - 1 ] ] as const ) {
+
+			corners++;
+			if ( distanceAt( glyph, x, y ) > 127 ) inside++;
+
+		}
+
+	}
+	return corners > 0 && inside > corners / 2;
+
+}
+
+/** Turns a field over (255 − v on every colour channel): inside and outside swap, edges stay put. */
+export function turnInsideOut(pixels: Buffer, channels: number): void {
+
+	for ( let at = 0; at < pixels.length; at += channels ) {
+
+		pixels[ at ] = 255 - pixels[ at ]!;
+		pixels[ at + 1 ] = 255 - pixels[ at + 1 ]!;
+		pixels[ at + 2 ] = 255 - pixels[ at + 2 ]!;
+
+	}
 
 }

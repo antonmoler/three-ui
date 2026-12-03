@@ -13,6 +13,7 @@ as children, or only inline components (Text, InlineBlock).
 import { COLUMN, COLUMN_REVERSE, contentDirection, ROW, ROW_REVERSE } from '../../utils/block-layout/ContentDirection';
 import { alignItems } from '../../utils/block-layout/AlignItems';
 import { justifyContent } from '../../utils/block-layout/JustifyContent';
+import { contentShift, marginAcross, paddingAcross, type Edged } from '../../utils/block-layout/Edges';
 import type { Constructor } from '../../utils/mix';
 import type { MeshUIComponentInstance } from './MeshUIComponent';
 
@@ -57,7 +58,7 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 
 				case 'row':
 				case 'row-reverse':
-					return this.width! - ( ( this.padding as number ) * 2 || 0 ) || this.getChildrenSideSum( 'width' );
+					return this.width! - paddingAcross( this as Edged, 'width' ) || this.getChildrenSideSum( 'width' );
 
 				case 'column':
 				case 'column-reverse':
@@ -84,7 +85,7 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 
 				case 'column':
 				case 'column-reverse':
-					return this.height! - ( ( this.padding as number ) * 2 || 0 ) || this.getChildrenSideSum( 'height' );
+					return this.height! - paddingAcross( this as Edged, 'height' ) || this.getChildrenSideSum( 'height' );
 
 				default:
 					console.error( `Invalid contentDirection : ${ DIRECTION }` );
@@ -103,7 +104,7 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 			const gaps = this.getGap() * Math.max( 0, this.childrenBoxes.length - 1 );
 			return gaps + this.childrenBoxes.reduce( ( accu, child ) => {
 
-				const margin = ( ( child.margin as number ) * 2 ) || 0;
+				const margin = marginAcross( child as Edged, dimension );
 
 				const CHILD_SIZE = ( dimension === 'width' ) ?
 					( child.getWidth() + margin ) :
@@ -161,6 +162,20 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 				contentDirection( this, DIRECTION, directionalOffset, REVERSE );
 				justifyContent( this, DIRECTION, directionalOffset, REVERSE );
 				alignItems( this, DIRECTION );
+
+				// Uneven padding: the content box's middle is off the block's own.
+				const shift = contentShift( this as Edged );
+				if ( shift.x !== 0 || shift.y !== 0 ) {
+
+					for ( const child of this.childrenBoxes ) {
+
+						const pos = this.childrenPos[ child.id ];
+						if ( pos ) { pos.x += shift.x; pos.y += shift.y; }
+
+					}
+
+				}
+
 			}
 
 		}
@@ -173,10 +188,10 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 
 			return this.childrenBoxes.reduce( ( accu, child ) => {
 
-				const margin = ( child.margin as number ) || 0;
+				const margin = marginAcross( child as Edged, direction );
 				const maxSize = direction === 'width' ?
-					child.getWidth() + ( margin * 2 ) :
-					child.getHeight() + ( margin * 2 );
+					child.getWidth() + margin :
+					child.getHeight() + margin;
 
 				return Math.max( accu, maxSize );
 
@@ -198,14 +213,14 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 				const parentBox = this.parentUI as unknown as BoxComponentInstance & MeshUIComponentInstance;
 				if ( parentBox.getContentDirection().indexOf( 'column' ) !== -1 ) {
 
-					return parentBox.getWidth() - ( ( parentBox.padding as number ) * 2 || 0 );
+					return parentBox.getWidth() - paddingAcross( parentBox as Edged, 'width' );
 
 				}
 
 			}
 
 
-			return this.width || this.getInnerWidth() + ( ( this.padding as number ) * 2 || 0 );
+			return this.width || this.getInnerWidth() + paddingAcross( this as Edged, 'width' );
 
 		}
 
@@ -222,13 +237,13 @@ export default function BoxComponent<TBase extends Constructor<MeshUIComponentIn
 				const parentBox = this.parentUI as unknown as BoxComponentInstance & MeshUIComponentInstance;
 				if ( parentBox.getContentDirection().indexOf( 'row' ) !== -1 ) {
 
-					return parentBox.getHeight() - ( ( parentBox.padding as number ) * 2 || 0 );
+					return parentBox.getHeight() - paddingAcross( parentBox as Edged, 'height' );
 
 				}
 
 			}
 
-			return this.height || this.getInnerHeight() + ( ( this.padding as number ) * 2 || 0 );
+			return this.height || this.getInnerHeight() + paddingAcross( this as Edged, 'height' );
 
 		}
 

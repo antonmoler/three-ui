@@ -66,6 +66,11 @@ interface InternalNode extends UIRuntimeNode {
 	resolvedStyle: UIDeclarativeStyle;
 	/** A texture was applied once; later swaps keep the (possibly animated) opacity. */
 	textured: boolean;
+	/**
+	 * Where code put it (setRuntimePosition), kept through every relayout (resize, setStyle, an
+	 * image's size arriving) in place of its style's position, till clearRuntimePosition.
+	 */
+	runtimePosition?: { x: number; y: number };
 }
 
 const RENDER_ORDER_STRIDE = 1_000_000;
@@ -259,18 +264,48 @@ function normalizedFontWeight(weight: UIFontWeight): number {
 
 }
 
-function blockOptions(style: UIDeclarativeStyle, basis: UIViewport): Parameters<Block['set']>[0] {
+/**
+ * What a node's background opacity is of its `opacity`: its style's backgroundOpacity, or none at
+ * all for a Text that asks for no background (its box would cover what's behind its letters).
+ */
+function backgroundFactor(node: InternalNode, style: UIDeclarativeStyle): number | undefined {
+
+	if ( node.descriptor.type === 'Text' && style.backgroundColor === undefined && style.backgroundOpacity === undefined ) return 0;
+	return style.backgroundOpacity;
+
+}
+
+/** A style's one-side margins or paddings, resolved: top and bottom against the height, left and right the width. */
+function sides(kind: 'margin' | 'padding', style: UIDeclarativeStyle, basis: UIViewport): Record<string, number | undefined> {
+
+	const out: Record<string, number | undefined> = {};
+	for ( const side of [ 'Top', 'Right', 'Bottom', 'Left' ] as const ) {
+
+		const value = style[ `${ kind }${ side }` ];
+		if ( value !== undefined ) out[ `${ kind }${ side }` ] = resolve( value, side === 'Top' || side === 'Bottom' ? basis.h : basis.w, basis.s );
+
+	}
+	return out;
+
+}
+
+function blockOptions(style: UIDeclarativeStyle, basis: UIViewport, background?: number): Parameters<Block['set']>[0] {
 
 	const fontSize = resolve( style.fontSize, basis.w, basis.s ) ?? 24 * basis.s;
+	const backgroundOpacity = background === 0 ? 0
+		: style.opacity !== undefined || background !== undefined ? ( style.opacity ?? 1 ) * ( background ?? 1 ) : undefined;
 
 	return {
 		...( style.margin !== undefined ? { margin: resolve( style.margin, basis.h, basis.s ) } : {} ),
 		...( style.padding !== undefined ? { padding: resolve( style.padding, basis.h, basis.s ) } : {} ),
+		...sides( 'margin', style, basis ),
+		...sides( 'padding', style, basis ),
+		...( style.textBoxEdge !== undefined ? { textBoxEdge: style.textBoxEdge } : {} ),
 		...( style.flexDirection ? { contentDirection: style.flexDirection } : {} ),
 		...( style.justifyContent ? { justifyContent: JUSTIFY[ style.justifyContent as keyof typeof JUSTIFY ] ?? style.justifyContent } : {} ),
 		...( style.alignItems ? { alignItems: ALIGN[ style.alignItems as keyof typeof ALIGN ] ?? style.alignItems } : {} ),
 		...( style.backgroundColor !== undefined ? { backgroundColor: new Color( style.backgroundColor ) } : {} ),
-		...( style.opacity !== undefined ? { backgroundOpacity: style.opacity } : {} ),
+		...( backgroundOpacity !== undefined ? { backgroundOpacity } : {} ),
 		...( style.borderColor !== undefined ? { borderColor: new Color( style.borderColor ) } : {} ),
 		...( style.borderOpacity !== undefined ? { borderOpacity: style.borderOpacity } : {} ),
 		...( style.borderRadius !== undefined ? { borderRadius: style.borderRadius * basis.s } : {} ),
@@ -283,6 +318,7 @@ function blockOptions(style: UIDeclarativeStyle, basis: UIViewport): Parameters<
 		...( style.letterSpacing !== undefined ? { letterSpacing: style.letterSpacing * basis.s / fontSize } : {} ),
 		...( style.textStrokeWidth !== undefined ? { fontOutlineWidth: Math.min( 0.45, Math.max( 0, style.textStrokeWidth * basis.s / fontSize ) ) } : {} ),
 		...( style.textStrokeColor !== undefined ? { fontOutlineColor: new Color( style.textStrokeColor ) } : {} ),
+		...( style.textStrokeExpand !== undefined ? { fontOutlineExpand: Math.max( 0, style.textStrokeExpand ) } : {} ),
 	};
 
 }
@@ -731,7 +767,7 @@ export class UIRoot implements MountedUI {
 		const breakpoint = pickBreakpoint( this.viewport! );
 		const style = { ...node.descriptor.style, ...node.descriptor.responsive?.[ breakpoint ] };
 		node.resolvedStyle = style;
-		node.block.autoLayout = style.position !== 'absolute' && node.parent?.resolvedStyle.display !== 'grid';
+		node.block.autoLayout = style.position !== 'absolute' && !node.runtimePosition && node.parent?.resolvedStyle.display !== 'grid';
 		const natural = node.descriptor.image instanceof Object ? imageSize( node.descriptor.image as Texture ) : undefined;
 		const aspect = style.aspectRatio ?? node.imageAspect;
 		const left = resolve( style.left, basis.w, basis.s );
@@ -761,7 +797,7 @@ export class UIRoot implements MountedUI {
 		// lays its cells out itself, from the same style.gap (below).
 		const row = ( style.flexDirection ?? 'column' ).startsWith( 'row' );
 		const gap = style.display === 'grid' ? undefined : resolve( style.gap, row ? w : h, basis.s );
-		node.block.set( { width: w, height: h, ...blockOptions( style, basis ), ...( gap !== undefined ? { gap } : {} ) } );
+		node.block.set( { width: w, height: h, ...blockOptions( style, basis, backgroundFactor( node, style ) ), ...( gap !== undefined ? { gap } : {} ) } );
 		if ( style.position === 'absolute' || node === this.root ) {
 
 			let x = resolve( style.x, basis.w, basis.s ) ?? 0;
@@ -773,6 +809,8 @@ export class UIRoot implements MountedUI {
 			node.block.position.set( x, y, node.block.position.z );
 
 		}
+		// Placed by code: there, whatever its style says.
+		if ( node.runtimePosition ) node.block.position.set( node.runtimePosition.x, node.runtimePosition.y, node.block.position.z );
 
 		if ( style.display === 'grid' ) {
 
@@ -799,7 +837,7 @@ export class UIRoot implements MountedUI {
 				const column = index % columns;
 				const row = Math.floor( index / columns );
 				this.layoutNode( child, { w: cellW, h: cellH, s: basis.s } );
-				child.block.position.set(
+				if ( !child.runtimePosition ) child.block.position.set(
 					-w / 2 + cellW / 2 + column * ( cellW + gap ),
 					h / 2 - cellH / 2 - row * ( cellH + gap ),
 					child.block.position.z,
@@ -823,6 +861,7 @@ export class UIRoot implements MountedUI {
 			baseX: node.baseX,
 			baseY: node.baseY,
 			transformOrigin: transformOrigin( node.resolvedStyle.transformOrigin ),
+			backgroundOpacity: backgroundFactor( node, node.resolvedStyle ),
 		};
 
 	}
@@ -956,7 +995,6 @@ export class UIRoot implements MountedUI {
 
 	}
 
-	/** Sets an element's local position and makes it the base for later named animations. */
 	/** Where a node sits before any animation offsets it (what setRuntimePosition sets). */
 	getRuntimePosition(id: string): { x: number; y: number } {
 
@@ -965,9 +1003,15 @@ export class UIRoot implements MountedUI {
 
 	}
 
+	/**
+	 * Sets an element's local position and makes it the base for later named animations. It stays
+	 * there through relayouts, out of its parent's flex flow, till clearRuntimePosition.
+	 */
 	setRuntimePosition(id: string, x: number, y: number): void {
 
 		const node = this.requireNode( id );
+		node.runtimePosition = { x, y };
+		node.block.autoLayout = false;
 		// Moves the node's base and keeps whatever an animation has it offset by: an x/y tween, or the
 		// shift that scales and turns it about its transformOrigin (lost here, a word shrinking while it
 		// flies would shrink toward its block's own centre, then drift as each tick undid the last).
@@ -975,6 +1019,16 @@ export class UIRoot implements MountedUI {
 		node.block.position.y = y + node.block.position.y - node.baseY;
 		node.baseX = x;
 		node.baseY = y;
+
+	}
+
+	/** Gives an element placed by code (setRuntimePosition) back to its style's layout. */
+	clearRuntimePosition(id: string): void {
+
+		const node = this.requireNode( id );
+		if ( !node.runtimePosition ) return;
+		node.runtimePosition = undefined;
+		this.relayout( false );
 
 	}
 

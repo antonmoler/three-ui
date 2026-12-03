@@ -1,3 +1,5 @@
+import type { Edged } from './Edges';
+
 /**
  * Minimal structural types for what the pure block-layout functions
  * (ContentDirection/JustifyContent/AlignItems) actually read and write on a
@@ -8,18 +10,16 @@
 
 export type SizeMethod = 'getWidth' | 'getHeight';
 
-export interface LayoutChildBox {
+export interface LayoutChildBox extends Edged {
 	id: number;
-	margin?: number;
 	getWidth(): number;
 	getHeight(): number;
 }
 
-export interface LayoutContainerBox {
+export interface LayoutContainerBox extends Edged {
 	childrenBoxes: LayoutChildBox[];
 	/** Keyed by child.id — populated by ContentDirection, read/adjusted by JustifyContent/AlignItems. */
 	childrenPos: Record<number, { x: number; y: number }>;
-	padding?: number;
 	getWidth(): number;
 	getHeight(): number;
 	getInnerWidth(): number;

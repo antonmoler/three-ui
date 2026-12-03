@@ -1,4 +1,5 @@
 import { ROW } from './ContentDirection';
+import { marginOf, paddingAcross } from './Edges';
 import type { LayoutContainerBox, SizeMethod } from './types';
 
 export const START = 'start';
@@ -28,24 +29,30 @@ export function alignItems(boxComponent: LayoutContainerBox, DIRECTION: string):
 		axis = 'y';
 
 	}
-	const AXIS_TARGET = ( boxComponent[ getSizeMethod ]() / 2 ) - ( boxComponent.padding || 0 );
+	// Half the content box across, about its middle (computeChildrenPosition moves it for uneven padding).
+	const AXIS_TARGET = ( boxComponent[ getSizeMethod ]() - paddingAcross( boxComponent, axis === 'y' ? 'height' : 'width' ) ) / 2;
+	const isRow = DIRECTION.indexOf( ROW ) === 0;
 
 	boxComponent.childrenBoxes.forEach( ( child ) => {
 
-		let offset: number | undefined;
+		// Across a row its margins are top and bottom; across a column, left and right (y and x up).
+		const low = marginOf( child, isRow ? 'Bottom' : 'Left' );
+		const high = marginOf( child, isRow ? 'Top' : 'Right' );
+		// Centred or stretched, uneven margins move it off the middle.
+		let offset: number | undefined = ( low - high ) / 2;
 
 		switch ( ALIGNMENT ) {
 
 			case END:
 			case 'right': // @TODO : Deprecated and will be remove upon 7.x.x
 			case 'bottom': // @TODO : Deprecated and will be remove upon 7.x.x
-				if ( DIRECTION.indexOf( ROW ) === 0 ) {
+				if ( isRow ) {
 
-					offset = - AXIS_TARGET + ( child[ getSizeMethod ]() / 2 ) + ( child.margin || 0 );
+					offset = - AXIS_TARGET + ( child[ getSizeMethod ]() / 2 ) + low;
 
 				} else {
 
-					offset = AXIS_TARGET - ( child[ getSizeMethod ]() / 2 ) - ( child.margin || 0 );
+					offset = AXIS_TARGET - ( child[ getSizeMethod ]() / 2 ) - high;
 
 				}
 
@@ -54,13 +61,13 @@ export function alignItems(boxComponent: LayoutContainerBox, DIRECTION: string):
 			case START:
 			case 'left': // @TODO : Deprecated and will be remove upon 7.x.x
 			case 'top': // @TODO : Deprecated and will be remove upon 7.x.x
-				if ( DIRECTION.indexOf( ROW ) === 0 ) {
+				if ( isRow ) {
 
-					offset = AXIS_TARGET - ( child[ getSizeMethod ]() / 2 ) - ( child.margin || 0 );
+					offset = AXIS_TARGET - ( child[ getSizeMethod ]() / 2 ) - high;
 
 				} else {
 
-					offset = - AXIS_TARGET + ( child[ getSizeMethod ]() / 2 ) + ( child.margin || 0 );
+					offset = - AXIS_TARGET + ( child[ getSizeMethod ]() / 2 ) + low;
 
 				}
 

@@ -18,7 +18,10 @@ export interface MSDFSubsetFontOptions {
 	source: string;
 	/** Full source MSDF atlas matching a JSON `source`. Omit for TTF/OTF. */
 	texture?: string;
-	/** Exact glyph whitelist. When present, `scan` is ignored. */
+	/**
+	 * Exact glyph whitelist. When present, `scan` is ignored. Omitted, along with `scan`, a JSON
+	 * `source` keeps every glyph it has.
+	 */
 	characters?: string;
 	/** Files or folders scanned only when `characters` is omitted. */
 	scan?: string[];
@@ -173,21 +176,27 @@ async function readCachedFont(jsonFile: string, textureFile: string): Promise<{ 
 
 async function generateSubset(font: ResolvedFont, outputDirectory: string): Promise<GeneratedFont> {
 
-	const [ sourceBytes, textureBytes, characters ] = await Promise.all( [
+	let [ sourceBytes, textureBytes, characters ] = await Promise.all( [
 		readFile( font.source ),
 		font.texture ? readFile( font.texture ) : Promise.resolve( undefined ),
 		collectCharacters( font ),
 	] );
-	if ( !characters ) throw new Error( `MSDF font "${ font.name }" has an empty character set` );
+	const isTTF = /\.(?:ttf|otf)$/i.test( font.source );
+	if ( !characters && !isTTF && font.characters === undefined && font.scan.length === 0 ) {
+
+		// Pre-built and nothing chosen from it: all of it.
+		characters = resolveFontCharacters( ( JSON.parse( sourceBytes.toString( 'utf8' ) ) as FontJSON ).chars.map( glyph => glyph.char ).join( '' ), '' );
+
+	}
+	if ( !characters ) throw new Error( `MSDF font "${ font.name }" has an empty character set: give it characters, or scan files for them` );
 	const maxSize = font.maxSize ?? 512;
 	const pxRange = font.pxRange ?? 4;
 	const glyphSize = font.glyphSize ?? 64;
 	if ( glyphSize < 8 || glyphSize > 256 ) throw new RangeError( `MSDF font "${ font.name }" glyphSize must be between 8 and 256` );
 	if ( maxSize < 1 || maxSize > 2048 ) throw new RangeError( `MSDF font "${ font.name }" maxSize must be between 1 and 2048` );
 	if ( pxRange <= 0 ) throw new RangeError( `MSDF font "${ font.name }" pxRange must be positive` );
-	const isTTF = /\.(?:ttf|otf)$/i.test( font.source );
 	if ( isTTF && font.texture ) throw new Error( `MSDF font "${ font.name }" must not define texture for a TTF/OTF source` );
-	const signature = fontSignature( asBytes( sourceBytes ), textureBytes && asBytes( textureBytes ), characters, maxSize, pxRange, glyphSize, isTTF ? await getFontToolsVersion() : 'json' );
+	const signature = fontSignature( asBytes( sourceBytes ), textureBytes && asBytes( textureBytes ), characters, maxSize, pxRange, glyphSize, isTTF ? `${ await getFontToolsVersion() }+inside-out-check` : 'json' );
 	const stem = `${ font.name }-${ signature.slice( 0, 12 ) }`;
 	const jsonFile = path.join( outputDirectory, `${ stem }.json` );
 	const textureFile = path.join( outputDirectory, `${ stem }.png` );
@@ -416,7 +425,12 @@ function msdfFontPluginImpl(options: MSDFFontPluginOptions): Plugin {
 			if ( source.startsWith( NAMED_VIRTUAL_PREFIX ) ) {
 
 				const name = source.slice( NAMED_VIRTUAL_PREFIX.length );
-				if ( !fonts.some( font => font.name === name ) ) throw new Error( `Unknown virtual MSDF font "${ name }"` );
+				if ( !fonts.some( font => font.name === name ) ) {
+
+					const known = fonts.map( font => `"${ font.name }"` ).join( ', ' ) || 'none';
+					throw new Error( `Unknown virtual MSDF font "${ name }" (configured: ${ known }). Add it to msdfFontPlugin({ fonts: { ${ name }: { source: ... } } }) in your vite config.` );
+
+				}
 				return `${ VIRTUAL_PREFIX }${ name }`;
 
 			}

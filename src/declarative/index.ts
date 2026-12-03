@@ -23,6 +23,7 @@ export { UIElementController, UIElementTimeline, UIIdleController } from './UIEl
 export type {
 	UIIdleOptions,
 	UIMoveOptions,
+	UITapOptions,
 	UIPointPosition,
 	UIPosition,
 	UIPositionValue,

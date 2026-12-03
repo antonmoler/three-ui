@@ -16,6 +16,7 @@ in its own updateLayout function.
 import * as Whitespace from '../../utils/inline-layout/Whitespace';
 import * as TextAlign from '../../utils/inline-layout/TextAlign';
 import type { Glyph, Line, LineList } from '../../utils/inline-layout/types';
+import { contentShift, paddingAcross, type Edged } from '../../utils/block-layout/Edges';
 import type { Constructor } from '../../utils/mix';
 import type { MeshUIComponentInstance } from './MeshUIComponent';
 
@@ -32,15 +33,22 @@ export interface InlineChild extends MeshUIComponentInstance {
  *  real composition — Block, InlineBlock) is applied *after* InlineManager, so
  *  it can't be expressed via the mixin's own TBase chain (see the `as unknown`
  *  casts below — same cross-mixin pattern already used in MeshUIComponent.ts). */
-interface BoxLike {
+interface BoxLike extends Edged {
 	getWidth(): number;
 	getHeight(): number;
-	padding?: number;
+}
+
+/** What `textBoxEdge: 'cap'` reads of an MSDF font. */
+interface CapFont {
+	info: { size: number };
+	common: { lineHeight: number };
+	chars: { char: string; yoffset: number; height: number }[];
 }
 
 export interface InlineManagerInstance {
 	lines?: LineList;
 	computeInlinesPosition(): void;
+	textBoxTrim(justification: string, lines: LineList): number;
 	calculateBestFit(bestFit: string): void;
 	calculateGrowFit(): void;
 	calculateShrinkFit(): void;
@@ -64,8 +72,8 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 			const box = this as unknown as BoxLike;
 
 			// computed by BoxComponent
-			const INNER_WIDTH = box.getWidth() - ( ( box.padding as number ) * 2 || 0 );
-			const INNER_HEIGHT = box.getHeight() - ( ( box.padding as number ) * 2 || 0 );
+			const INNER_WIDTH = box.getWidth() - paddingAcross( box, 'width' );
+			const INNER_HEIGHT = box.getHeight() - paddingAcross( box, 'height' );
 
 			// got by MeshUIComponent
 			const JUSTIFICATION = this.getJustifyContent();
@@ -122,12 +130,60 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 			// Horizontal positioning
 			TextAlign.textAlign( lines, ALIGNMENT, INNER_WIDTH );
 
+			// Trimmed to its capitals, and moved for uneven padding: the content box's middle is off the block's own.
+			const trim = this.textBoxTrim( JUSTIFICATION, lines );
+			const shift = contentShift( box );
+			if ( trim !== 0 || shift.x !== 0 || shift.y !== 0 ) {
+
+				lines.forEach( ( line ) => {
+
+					line.x += shift.x;
+					line.y += shift.y + trim;
+					line.forEach( ( inline ) => {
+
+						inline.offsetX += shift.x;
+						inline.offsetY += shift.y + trim;
+
+					} );
+
+				} );
+
+			}
+
 
 			// Make lines accessible to provide helpful informations
 			this.lines = lines;
 
 		}
 
+
+		/**
+		 * With `textBoxEdge: 'cap'`, how far up its lines go so that its capitals, not its line
+		 * boxes, sit where `justifyContent` puts the text: their middle in the middle, their tops
+		 * at the top, its last baseline at the bottom. Read from the first text's font ('H').
+		 */
+		textBoxTrim(justification: string, lines: LineList): number {
+
+			if ( ( this as { textBoxEdge?: string } ).textBoxEdge !== 'cap' || !lines.length ) return 0;
+			const text = this.childrenInlines.find( inline => inline.isText );
+			const font = text?.getFontFamily() as CapFont | string | null | undefined;
+			if ( !font || typeof font !== 'object' || !font.chars || !font.common || !font.info ) return 0;
+			const cap = font.chars.find( glyph => glyph.char === 'H' ) ?? font.chars.find( glyph => /[A-Z0-9]/.test( glyph.char ) );
+			if ( !cap ) return 0;
+			const scale = ( text!._fitFontSize || text!.getFontSize() ) / font.info.size;
+			// From the top of a line: where the capitals start, and how far below their baseline it ends.
+			const above = cap.yoffset * scale;
+			const below = ( font.common.lineHeight - cap.yoffset - cap.height ) * scale;
+			const interLine = this.getInterLine() / 2;
+			switch ( justification ) {
+
+				case 'start': return above + interLine;
+				case 'end': return -( below + interLine );
+				default: return ( above - below ) / 2;
+
+			}
+
+		}
 
 		calculateBestFit(bestFit: string): void {
 
@@ -175,7 +231,7 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 		_fitText(minFontMultiplier: number, maxFontMultiplier: number, extensible: boolean): void {
 
 			const box = this as unknown as BoxLike;
-			const INNER_HEIGHT = box.getHeight() - ( ( box.padding as number ) * 2 || 0 );
+			const INNER_HEIGHT = box.getHeight() - paddingAcross( box, 'height' );
 
 			// relative: the UI's units can be meters or pixels
 			const heightTolerance = INNER_HEIGHT * 0.005;
@@ -239,7 +295,7 @@ export default function InlineManager<TBase extends Constructor<MeshUIComponentI
 			const box = this as unknown as BoxLike;
 
 			// computed by BoxComponent
-			const INNER_WIDTH = box.getWidth() - ( ( box.padding as number ) * 2 || 0 );
+			const INNER_WIDTH = box.getWidth() - paddingAcross( box, 'width' );
 
 			// Will stock the characters of each line, so that we can
 			// correct lines position before to merge

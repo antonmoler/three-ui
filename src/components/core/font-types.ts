@@ -1,6 +1,6 @@
 /**
  * The MSDF/BMFont JSON shape three-mesh-ui loads for text rendering — only
- * the fields actually read across the codebase (FontLibrary/Text/MSDFGlyph/
+ * the fields actually read across the codebase (FontLibrary/Text/MSDFText/
  * MSDFText/TextManager) are required; the rest of the real BMFont schema is
  * allowed to ride along via the index signature rather than being modeled
  * field-by-field.

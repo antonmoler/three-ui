@@ -40,11 +40,12 @@ itself. Then use the API reference and recipes below as copy-paste patterns.
    `contentDirection` — if the children don't have a real flex relationship
    to each other, use `autoLayout = false`, not a flex container.
 
-4. **`margin`/`padding` are single scalars, applied to every side.** There
-   is no `marginTop`/`paddingHorizontal`/etc. — the library never
-   implemented per-side spacing. Don't invent options that look like they'd
-   work (`{ marginLeft: 0.1 }` is silently ignored, not an error, because
-   `.set()` only reads properties it recognizes).
+4. **`margin`/`padding` set every side; `marginTop`/`marginRight`/
+   `marginBottom`/`marginLeft` and `paddingTop`/… override one side.**
+   There are no shorthands (`paddingHorizontal`, `marginX`, a 4-value
+   array): `.set()` silently ignores options it does not recognize, so
+   don't invent them. Uneven padding moves the content off the block's
+   middle; uneven margins move a flex child, along and across its parent.
 
 5. **No `flexWrap`, `flexGrow`, `flexBasis`, `position: absolute`.** The
    layout engine doesn't implement wrapping or grow/shrink at all, and there
@@ -168,7 +169,9 @@ animate();
 ```ts
 new Block({
   width: 1, height: 0.4,
-  padding: 0.02, margin: 0.01,              // scalars, all sides — see rule 4
+  padding: 0.02, margin: 0.01,              // every side — see rule 4
+  paddingTop: 0.04, marginLeft: 0,          // one side each, over the above
+  textBoxEdge: 'cap',                       // text placed by its capitals, not its line box
   gap: 0.02,                                // space BETWEEN flex children along contentDirection only
   contentDirection: 'row', justifyContent: 'center', alignItems: 'center', // see rule 6
   backgroundColor: new Color(0x1a1a1a), backgroundOpacity: 1,
@@ -258,8 +261,9 @@ input.setValue('typed from your own Keyboard/DOM bridge');
   before `.add()` (rule 3). Do not fake it with `contentDirection`.
 - Need even spacing between flex children? → `gap` on the container (not
   before the first or after the last child; adds to their margins).
-- Need per-side spacing? → You can't have it (rule 4). Use nested Blocks
-  with their own scalar `margin`/`padding` instead, or a manual offset.
+- Need per-side spacing? → `paddingTop`/`marginLeft`/… (rule 4).
+- Text that looks low in its box? → `textBoxEdge: 'cap'` on its Block (or
+  style): it centres the capitals, not the font's line box.
 - Need scrolling/dragging/keyboard capture/animation? → The widget exposes
   the *state* (`scrollOffset`, `value`, etc.) and a setter — the actual
   input handling and any easing is the host app's job, not this library's.

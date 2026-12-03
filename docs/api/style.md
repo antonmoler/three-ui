@@ -9,6 +9,8 @@
 | `width`, `height` | `number \| "N%"` | Размер компонента |
 | `aspectRatio` | `number` | Вычисляет отсутствующую сторону |
 | `margin`, `padding`, `gap` | `number \| "N%"` | Внешний, внутренний и межэлементный отступ. `gap` работает и во flex (между соседями по `flexDirection`, процент — от главной оси контейнера), и в grid |
+| `marginTop`, `marginRight`, `marginBottom`, `marginLeft` | `number \| "N%"` | Отступ одной стороны поверх `margin`. Процент: top/bottom — от высоты viewport, left/right — от ширины |
+| `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft` | `number \| "N%"` | Внутренний отступ одной стороны поверх `padding`. Неравный padding сдвигает контент от центра |
 | `position` | `relative \| absolute` | Участие во flow родителя |
 | `left`, `right`, `top`, `bottom` | `number \| "N%"` | Привязка absolute-компонента |
 | `x`, `y` | `number \| "N%"` | Дополнительное смещение |
@@ -27,7 +29,8 @@
 
 | Поле | Назначение |
 | --- | --- |
-| `backgroundColor`, `opacity` | Цвет и прозрачность фона/картинки |
+| `backgroundColor`, `opacity` | Цвет и прозрачность фона/картинки. У `Text` `opacity` — прозрачность букв; фона нет, пока не задан `backgroundColor` |
+| `backgroundOpacity` | Прозрачность одного фона, умножается на `opacity` (и в анимациях `opacity`) |
 | `imageFit` | `stretch`, `contain` или `cover` |
 | `borderColor`, `borderOpacity` | Цвет и прозрачность границы |
 | `borderRadius`, `borderWidth` | Радиус и ширина границы в design pixels |
@@ -43,6 +46,8 @@
 | `textAlign` | Горизонтальное выравнивание |
 | `letterSpacing` | Межбуквенный интервал |
 | `textStrokeWidth`, `textStrokeColor` | MSDF-обводка текста |
+| `textStrokeExpand` | Запас поля для толстой обводки, в texel атласа (2–4): без него толстая обводка срезается плоско |
+| `textBoxEdge` | `line` (по умолчанию) или `cap`: `justifyContent` ставит по капсу, а не по line box — центрированный текст выглядит по центру |
 
 ```ts
 {

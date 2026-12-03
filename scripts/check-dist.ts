@@ -9,7 +9,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const root = path.resolve( import.meta.dir, '..' );
-const entries = [ 'index', 'declarative', 'declarative-msdf', 'widgets', 'style', 'msdf-text', 'vite' ];
+const entries = [ 'index', 'declarative', 'declarative-msdf', 'widgets', 'style', 'msdf-text', 'vite', 'testing' ];
 
 let oldestOutput = Infinity;
 for ( const entry of entries ) {
