@@ -130,6 +130,12 @@ export interface UIDeclarativeStyle {
 	shadowSpread?: number;
 	/** How far it falls from under the node, design px: right and down. Defaults to none. */
 	shadowOffset?: { width?: number; height?: number };
+	/**
+	 * Fades the node and everything in it together, from `0` to `1`: backgrounds, images, borders,
+	 * text, shadows, times their own opacity (nested groups multiply). Unlike `opacity`, which is
+	 * this node's own background's alone. Animatable as `groupOpacity`. Defaults to `1`.
+	 */
+	groupOpacity?: number;
 	/** Border width in design pixels. */
 	borderWidth?: number;
 	/** Registered MSDF font name. Equivalent to React Native `fontFamily`. */
@@ -207,6 +213,8 @@ export interface UIAnimationState {
 	y?: UIAnimationPosition;
 	/** Z-axis rotation in radians. */
 	rotation?: number;
+	/** The whole subtree's opacity, children included (see the style's `groupOpacity`). */
+	groupOpacity?: number;
 }
 
 /** One GSAP tween declared as serializable UI data. */

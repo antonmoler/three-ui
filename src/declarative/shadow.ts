@@ -59,6 +59,8 @@ export class UIShadow extends Mesh<PlaneGeometry, ShaderMaterial> {
 		u_opacity: { value: 1 },
 	};
 	private baseOpacity = 1;
+	/** Its node's groupOpacity, from the root down (set by UIRoot before each render). */
+	groupOpacity = 1;
 
 	constructor(private readonly owner: Object3D) {
 
@@ -74,7 +76,7 @@ export class UIShadow extends Mesh<PlaneGeometry, ShaderMaterial> {
 		this.onBeforeRender = () => {
 
 			const opacity = ( this.owner as unknown as { fontOpacity?: number } ).fontOpacity;
-			this.uniforms.u_opacity.value = this.baseOpacity * ( opacity ?? 1 );
+			this.uniforms.u_opacity.value = this.baseOpacity * ( opacity ?? 1 ) * this.groupOpacity;
 
 		};
 

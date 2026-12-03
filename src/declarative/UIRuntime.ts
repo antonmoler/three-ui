@@ -304,6 +304,7 @@ export class UIRuntime {
 		this.root.updateComponents( { delta, time, viewport: this.currentViewport } );
 		this.root.updateShaders( time );
 		UpdateManager.update();
+		this.root.applyGroupOpacity();
 		this.renderer.clearDepth();
 		this.renderer.render( this.scene, this.camera );
 

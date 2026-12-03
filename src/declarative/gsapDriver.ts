@@ -15,6 +15,7 @@ interface TweenProxy {
 	x: number;
 	y: number;
 	rotation: number;
+	groupOpacity: number;
 }
 
 function resolvePosition(value: UIAnimationPosition | undefined, basis: number): number | undefined {
@@ -33,6 +34,7 @@ function resolveState(state: UIAnimationState, context: UIAnimationContext): Par
 		...( state.x !== undefined ? { x: resolvePosition( state.x, context.size.w )! } : {} ),
 		...( state.y !== undefined ? { y: resolvePosition( state.y, context.size.h )! } : {} ),
 		...( state.rotation !== undefined ? { rotation: state.rotation } : {} ),
+		...( state.groupOpacity !== undefined ? { groupOpacity: state.groupOpacity } : {} ),
 	};
 
 }
@@ -162,6 +164,9 @@ function createProxy(entry: ProxyEntry): TweenProxy {
 		set x(value: number) { applyPosition( context, value, offsetY( context ) ); },
 		get y() { return offsetY( context ); },
 		set y(value: number) { applyPosition( context, offsetX( context ), value ); },
+		// Read by UIRoot before each render, down the node's subtree.
+		get groupOpacity() { return ( context.block.userData.uiGroupOpacity as number | undefined ) ?? 1; },
+		set groupOpacity(value: number) { context.block.userData.uiGroupOpacity = value; },
 		get rotation() { return context.block.rotation.z; },
 		set rotation(value: number) {
 

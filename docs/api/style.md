@@ -78,6 +78,10 @@
 { type: 'Button', id: 'close', hitSlop: 16, style: { width: 32, height: 32 } }
 ```
 
-`opacity` у Panel — прозрачность её фона, детям она не передаётся.
+`opacity` у Panel — прозрачность её фона, детям она не передаётся. Чтобы погасить узел вместе со всем содержимым (фоны, картинки, рамки, текст, тени), используй `groupOpacity`: вложенные группы перемножаются, анимируется как `groupOpacity` в `animation`. На тапы не влияет — погашенная группа всё ещё нажимается, прячь её через `hide`.
+
+```ts
+{ type: 'Panel', id: 'card', style: { groupOpacity: 0 }, animation: { enter: { to: { groupOpacity: 1 }, duration: 0.3 } } }
+```
 
 TypeScript показывает эти описания прямо в autocomplete: используй `UINode` для layout и props-типы для функций-компонентов.

@@ -3,6 +3,7 @@ import {
 	LinearFilter,
 	TextureLoader,
 	Vector3,
+	type Object3D,
 	type Scene,
 	type Material,
 	type Texture,
@@ -81,6 +82,41 @@ interface InternalNode extends UIRuntimeNode {
 	basis?: UIViewport;
 	/** Its shadow or glow, once its style has asked for one. */
 	shadow?: UIShadow;
+	/** Its own components (its block, and the text in it that is no node's), for groupOpacity. */
+	parts?: GroupPart[];
+	/** groupOpacity has dimmed it: it is put back once that is gone. */
+	grouped?: boolean;
+	/** Its style set its groupOpacity on the last layout. */
+	styledGroup?: boolean;
+}
+
+/** A component whose opacity uniforms a group fades. */
+interface GroupPart {
+	backgroundUniforms?: { u_opacity: { value: number }; u_borderOpacity: { value: number } };
+	textUniforms?: { u_opacity: { value: number } };
+}
+
+/** A uniform's own value (what the component last wrote), and what a group made of it. */
+const groupBases = new WeakMap<{ value: number }, { base: number; written: number }>();
+
+/** Sets a uniform to its own value times `factor`; with `1`, back to its own value. */
+function scaleUniform(uniform: { value: number } | undefined, factor: number): void {
+
+	if ( !uniform ) return;
+	let record = groupBases.get( uniform );
+	// Written since: that is its own value now.
+	if ( record && uniform.value !== record.written ) record = undefined;
+	const base = record?.base ?? uniform.value;
+	if ( factor === 1 ) {
+
+		uniform.value = base;
+		groupBases.delete( uniform );
+		return;
+
+	}
+	uniform.value = base * factor;
+	groupBases.set( uniform, { base, written: uniform.value } );
+
 }
 
 const RENDER_ORDER_STRIDE = 1_000_000;
@@ -860,6 +896,10 @@ export class UIRoot implements MountedUI {
 
 		}
 		this.layoutShadow( node, style, basis );
+		// Its style's group fade, like its opacity, set again on each layout; gone with the style, gone.
+		if ( style.groupOpacity !== undefined ) node.block.userData.uiGroupOpacity = Math.min( 1, Math.max( 0, style.groupOpacity ) );
+		else if ( node.styledGroup ) delete node.block.userData.uiGroupOpacity;
+		node.styledGroup = style.groupOpacity !== undefined;
 		// Placed by code: there, whatever its style says.
 		if ( node.runtimePosition ) node.block.position.set( node.runtimePosition.x, node.runtimePosition.y, node.block.position.z );
 
@@ -901,6 +941,51 @@ export class UIRoot implements MountedUI {
 			for ( const child of node.children ) this.layoutNode( child, { w, h, s: basis.s } );
 
 		}
+
+	}
+
+	/**
+	 * groupOpacity, down the tree: each node's own opacity uniforms times every groupOpacity from
+	 * the root to it. Run before each render (after the components' own updates, which may
+	 * rewrite them); costs nothing where no group is below 1.
+	 */
+	applyGroupOpacity(): void {
+
+		const factors = new Map<InternalNode, number>();
+		for ( const node of this.nodes ) {
+
+			const own = ( node.block.userData.uiGroupOpacity as number | undefined ) ?? 1;
+			const factor = ( node.parent ? factors.get( node.parent ) ?? 1 : 1 ) * own;
+			factors.set( node, factor );
+			if ( factor === 1 && !node.grouped ) continue;
+			node.parts ??= this.groupParts( node );
+			for ( const part of node.parts ) {
+
+				scaleUniform( part.backgroundUniforms?.u_opacity, factor );
+				scaleUniform( part.backgroundUniforms?.u_borderOpacity, factor );
+				scaleUniform( part.textUniforms?.u_opacity, factor );
+
+			}
+			if ( node.shadow ) node.shadow.groupOpacity = factor;
+			node.grouped = factor !== 1;
+
+		}
+
+	}
+
+	/** A node's block and the components under it that belong to no other node (a Text's label). */
+	private groupParts(node: InternalNode): GroupPart[] {
+
+		const blocks = new Set( this.nodes.map( other => other.block as Object3D ) );
+		const parts: GroupPart[] = [];
+		const visit = ( object: Object3D ): void => {
+
+			if ( ( object as GroupPart ).backgroundUniforms || ( object as GroupPart ).textUniforms ) parts.push( object as GroupPart );
+			for ( const child of object.children ) if ( !blocks.has( child ) ) visit( child );
+
+		};
+		visit( node.block );
+		return parts;
 
 	}
 
