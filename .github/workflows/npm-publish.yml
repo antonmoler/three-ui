@@ -42,16 +42,23 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Check that the release tag matches package.json
+      - name: Check the release tag and whether this version is already on npm
+        id: check
         shell: bash
         run: |
+          name="$(bun -e 'console.log(require("./package.json").name)')"
           version="$(bun -e 'console.log(require("./package.json").version)')"
           tag="${GITHUB_REF_NAME#v}"
           if [[ "$tag" != "$version" ]]; then
             echo "::error::Release tag $GITHUB_REF_NAME does not match package.json version $version"
             exit 1
           fi
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "::notice::$name@$version is already on npm, skipping publish"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # prepublishOnly runs typecheck, tests, build:lib and check:dist first.
       - name: Publish
+        if: steps.check.outputs.published != 'true'
         run: npm publish --access public
