@@ -1,6 +1,6 @@
 /**
  * Fails when dist/ is older than src/. Consumers resolve the runtime code from
- * src (the "source" export condition) but Vite loads `@three/ui/vite` for their
+ * src (the "source" export condition) but Vite loads `@antonmoler/three-ui/vite` for their
  * vite.config without that condition, i.e. from dist: an unbuilt edit in
  * src/vite (or anywhere else, for consumers without "source") silently does not
  * apply there. Run `bun run build:lib` when this fails.

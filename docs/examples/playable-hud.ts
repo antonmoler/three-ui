@@ -1,4 +1,4 @@
-import type { UINode } from '@three/ui/declarative';
+import type { UINode } from '@antonmoler/three-ui/declarative';
 import { DownloadPanel } from '../../examples/components/DownloadPanel.js';
 import { Logo } from '../../examples/components/Logo.js';
 import { MuteButton } from '../../examples/components/MuteButton.js';

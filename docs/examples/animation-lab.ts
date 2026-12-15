@@ -1,4 +1,4 @@
-import type { UIAnimation, UINode } from '@three/ui/declarative';
+import type { UIAnimation, UINode } from '@antonmoler/three-ui/declarative';
 import { mountDescriptorDemo } from './runtime.js';
 
 const ids = [ 'fade-card', 'scale-card', 'slide-x-card', 'slide-y-card', 'rotate-card', 'delay-card' ];

@@ -5,7 +5,7 @@
  * ```ts
  * // tests/setup.ts, preloaded (bunfig.toml: [test] preload = ["./tests/setup.ts"])
  * import { mock } from 'bun:test';
- * import { stubVirtualFonts } from '@three/ui/testing';
+ * import { stubVirtualFonts } from '@antonmoler/three-ui/testing';
  * stubVirtualFonts( mock.module, [ 'hud' ] );
  * ```
  */

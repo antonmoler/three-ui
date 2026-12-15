@@ -1,4 +1,4 @@
-import type { UINode } from '@three/ui/declarative';
+import type { UINode } from '@antonmoler/three-ui/declarative';
 import { SelectionModal } from '../../examples/components/SelectionModal.js';
 import { mountDescriptorDemo } from './runtime.js';
 

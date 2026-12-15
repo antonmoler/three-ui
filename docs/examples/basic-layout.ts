@@ -1,4 +1,4 @@
-import type { UINode } from '@three/ui/declarative';
+import type { UINode } from '@antonmoler/three-ui/declarative';
 import { mountDescriptorDemo } from './runtime.js';
 
 const layout: UINode = {

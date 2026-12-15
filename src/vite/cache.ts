@@ -103,7 +103,7 @@ export function loadSharp(): Promise<SharpFactory> {
 		error => {
 
 			sharpModule = undefined;
-			throw new Error( '@three/ui/vite needs the "sharp" package to build UI atlases and MSDF fonts. Install it in your project: bun add -d sharp', { cause: error } );
+			throw new Error( '@antonmoler/three-ui/vite needs the "sharp" package to build UI atlases and MSDF fonts. Install it in your project: bun add -d sharp', { cause: error } );
 
 		},
 	);

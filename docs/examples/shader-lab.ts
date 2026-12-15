@@ -1,4 +1,4 @@
-import type { UIShader, UINode } from '@three/ui/declarative';
+import type { UIShader, UINode } from '@antonmoler/three-ui/declarative';
 import fireFragment from '../../examples/shaders/choice-fire.frag.glsl?raw';
 import waterFragment from '../../examples/shaders/choice-water.frag.glsl?raw';
 import { mountDescriptorDemo } from './runtime.js';

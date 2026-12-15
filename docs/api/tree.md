@@ -1,6 +1,6 @@
 # Дерево и события
 
-Вёрстка `@three/ui` — это declarative object tree: каждый объект описывает один mesh-компонент, а `children` формирует и layout, и иерархию событий.
+Вёрстка `@antonmoler/three-ui` — это declarative object tree: каждый объект описывает один mesh-компонент, а `children` формирует и layout, и иерархию событий.
 
 ```ts
 const layout: UINode = {

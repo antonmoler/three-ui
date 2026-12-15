@@ -1,7 +1,7 @@
 /**
  * The widget kit — RN/CSS-flavoured components built on top of this
  * library's own `Block`/flex primitives. Exposed publicly as
- * `@three/ui/widgets` (see package.json `exports`). Named `widgets/` rather
+ * `@antonmoler/three-ui/widgets` (see package.json `exports`). Named `widgets/` rather
  * than `components/` to avoid colliding with `src/components/` (the
  * library's own internal mixin classes — Block and InlineBlock — a
  * different, lower-level thing).

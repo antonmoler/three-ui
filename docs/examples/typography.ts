@@ -1,4 +1,4 @@
-import type { UIDeclarativeStyle, UINode, UIText } from '@three/ui/declarative';
+import type { UIDeclarativeStyle, UINode, UIText } from '@antonmoler/three-ui/declarative';
 import { mountDescriptorDemo } from './runtime.js';
 
 const sample = (title: string, text: UIText, textStyle: UIDeclarativeStyle, body?: UINode): UINode => ( {

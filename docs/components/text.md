@@ -11,7 +11,7 @@
 ## Регистрация шрифта
 
 ```ts
-import { registerMSDFText } from '@three/ui/declarative/msdf';
+import { registerMSDFText } from '@antonmoler/three-ui/declarative/msdf';
 
 registerMSDFText({
     ui: {
@@ -93,12 +93,12 @@ ui.setText('score', '12 480');
 
 ## Тесты без Vite
 
-В `bun test` импорт `virtual:three-ui-font/<name>` разрешить некому. `@three/ui/testing` подставляет stub-шрифт (весь печатный ASCII, атлас грузить не надо):
+В `bun test` импорт `virtual:three-ui-font/<name>` разрешить некому. `@antonmoler/three-ui/testing` подставляет stub-шрифт (весь печатный ASCII, атлас грузить не надо):
 
 ```ts
 // tests/setup.ts (bunfig.toml: [test] preload = ["./tests/setup.ts"])
 import { mock } from 'bun:test';
-import { stubVirtualFonts } from '@three/ui/testing';
+import { stubVirtualFonts } from '@antonmoler/three-ui/testing';
 
 stubVirtualFonts(mock.module, ['hud']);
 ```

@@ -1,7 +1,7 @@
 {
-  "name": "@three/ui",
+  "name": "@antonmoler/three-ui",
   "version": "6.5.4",
-  "description": "A fork of three-mesh-ui (a library on top of three.js for creating 3D user interfaces), converted to TypeScript with real types and split into tree-shakable subpath exports (e.g. text backends under @three/ui/text/*).",
+  "description": "A fork of three-mesh-ui (a library on top of three.js for creating 3D user interfaces), converted to TypeScript with real types and split into tree-shakable subpath exports (e.g. text backends under @antonmoler/three-ui/text/*).",
   "type": "module",
   "sideEffects": false,
   "files": [

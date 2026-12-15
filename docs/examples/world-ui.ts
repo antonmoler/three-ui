@@ -1,6 +1,6 @@
 import { Color, WebGLRenderer } from 'three';
-import { Block, update } from '@three/ui';
-import { Text } from '@three/ui/text/msdf';
+import { Block, update } from '@antonmoler/three-ui';
+import { Text } from '@antonmoler/three-ui/text/msdf';
 import { createDemoThreeScene } from './shared/threeScene.js';
 import { createManagedAnimationLoop } from './shared/managedAnimationLoop.js';
 
@@ -44,7 +44,7 @@ function createCard(title: string, copy: string, accent: Color): Block {
 
 }
 
-/** World-space @three/ui example: the panels are real objects in the perspective scene. */
+/** World-space @antonmoler/three-ui example: the panels are real objects in the perspective scene. */
 export async function mountDemo(container: HTMLElement): Promise<() => void> {
 
 	const renderer = new WebGLRenderer( { antialias: true } );

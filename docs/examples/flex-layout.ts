@@ -1,4 +1,4 @@
-import type { UIDeclarativeStyle, UINode } from '@three/ui/declarative';
+import type { UIDeclarativeStyle, UINode } from '@antonmoler/three-ui/declarative';
 import { mountDescriptorDemo } from './runtime.js';
 
 const colors = [ '#f69ddc', '#a987ff', '#62d6ff' ];

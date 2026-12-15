@@ -8,7 +8,7 @@
 
 ```ts
 // ui.ts
-import { defineUI } from '@three/ui/declarative';
+import { defineUI } from '@antonmoler/three-ui/declarative';
 import { layout } from './layout';
 
 export const ui = defineUI(layout);

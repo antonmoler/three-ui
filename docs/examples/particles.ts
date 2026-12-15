@@ -1,4 +1,4 @@
-import { registerParticles, type UINode } from '@three/ui/declarative';
+import { registerParticles, type UINode } from '@antonmoler/three-ui/declarative';
 import { mountDescriptorDemo } from './runtime.js';
 
 registerParticles();

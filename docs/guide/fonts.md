@@ -3,7 +3,7 @@
 Шрифт генерируется на этапе Vite build из TTF/OTF, а в runtime регистрируются только JSON-метрики и atlas texture.
 
 ```ts
-import { msdfFontPlugin } from '@three/ui/vite';
+import { msdfFontPlugin } from '@antonmoler/three-ui/vite';
 
 msdfFontPlugin({
     fonts: {
@@ -18,7 +18,7 @@ msdfFontPlugin({
 
 ```ts
 import hud from 'virtual:three-ui-font/hud';
-import { defineMSDFFonts, registerMSDFText } from '@three/ui/declarative/msdf';
+import { defineMSDFFonts, registerMSDFText } from '@antonmoler/three-ui/declarative/msdf';
 
 registerMSDFText(defineMSDFFonts({ hud }));
 ```
@@ -26,7 +26,7 @@ registerMSDFText(defineMSDFFonts({ hud }));
 Для типов виртуального импорта добавьте в `vite-env.d.ts`:
 
 ```ts
-/// <reference types="@three/ui/vite/client" />
+/// <reference types="@antonmoler/three-ui/vite/client" />
 ```
 
 Внешний вид текста задаётся непосредственно в декларативной вёрстке через `fontFamily`, `fontSize`, `fontWeight`, `letterSpacing`, `textStrokeWidth` и `textStrokeColor`.

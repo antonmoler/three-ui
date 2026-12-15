@@ -1,4 +1,4 @@
-import type { UINode, UIRuntime } from '@three/ui/declarative';
+import type { UINode, UIRuntime } from '@antonmoler/three-ui/declarative';
 import mutedImage from '../../examples/assets/images/compress/muted.webp';
 import unmutedImage from '../../examples/assets/images/compress/unmuted.webp';
 import { mountDescriptorDemo } from './runtime.js';

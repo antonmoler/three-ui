@@ -1,4 +1,4 @@
-import type { UINode } from '@three/ui/declarative';
+import type { UINode } from '@antonmoler/three-ui/declarative';
 import ctaImage from '../../examples/assets/images/compress/download_now.webp';
 import mutedImage from '../../examples/assets/images/compress/muted.webp';
 import unmutedImage from '../../examples/assets/images/compress/unmuted.webp';

@@ -1,4 +1,4 @@
-import type { UIDeclarativeStyle, UINode } from '@three/ui/declarative';
+import type { UIDeclarativeStyle, UINode } from '@antonmoler/three-ui/declarative';
 import frameImage from '../../examples/assets/images/compress/panel-frame.png';
 import { mountDescriptorDemo } from './runtime.js';
 

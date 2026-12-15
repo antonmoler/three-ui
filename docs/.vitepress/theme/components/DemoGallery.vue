@@ -23,7 +23,7 @@ onBeforeUnmount( () => document.documentElement.classList.remove( 'three-ui-demo
 
 <template>
 	<div class="demo-gallery">
-		<aside class="demo-gallery__sidebar" aria-label="Примеры @three/ui">
+		<aside class="demo-gallery__sidebar" aria-label="Примеры @antonmoler/three-ui">
 			<div class="demo-gallery__heading">
 				<strong>Demo</strong>
 				<span>{{ demos.length }} примеров</span>

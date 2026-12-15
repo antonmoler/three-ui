@@ -2,11 +2,11 @@
 layout: home
 
 hero:
-  name: '@three/ui'
+  name: '@antonmoler/three-ui'
   tagline: Декларативный responsive mesh-интерфейс для Three.js
   image:
     src: /kuromi.png
-    alt: '@three/ui — Kuromi'
+    alt: '@antonmoler/three-ui — Kuromi'
   actions:
     - theme: brand
       text: Начать

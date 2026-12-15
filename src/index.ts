@@ -12,7 +12,7 @@ export { loadBlockTexture, blockAspect, opacityHandle } from './utils/textureHel
 
 // NOTE: `Text` is deliberately NOT exported from this root entry. Text
 // rendering is a swappable backend (see `text/msdf`), so it only lives at
-// its own subpath — importing `@three/ui` alone never pulls in MSDF-specific
+// its own subpath — importing `@antonmoler/three-ui` alone never pulls in MSDF-specific
 // code (glyph geometry, kerning, font JSON parsing), only whichever text
 // backend a consumer actually imports gets bundled.
 

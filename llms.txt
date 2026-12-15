@@ -1,4 +1,4 @@
-# @three/ui — instructions for LLMs / coding agents
+# @antonmoler/three-ui — instructions for LLMs / coding agents
 
 This file is for an LLM building UI with this library, not a human skimming
 docs. Read the rules first — they cover mistakes an LLM is likely to make
@@ -20,7 +20,7 @@ itself. Then use the API reference and recipes below as copy-paste patterns.
    block.set({ backgroundOpacity: 0.5 });
    ```
 
-2. **Call `update()` (from `@three/ui`) once per frame.** Nothing renders
+2. **Call `update()` (from `@antonmoler/three-ui`) once per frame.** Nothing renders
    or lays out without it — it's not automatic, and it's cheap to call
    unconditionally (internally dirty-checked).
 
@@ -90,23 +90,23 @@ itself. Then use the API reference and recipes below as copy-paste patterns.
 ## Import map
 
 ```ts
-import { Block, InlineBlock, Keyboard, update } from '@three/ui';
-import { Text } from '@three/ui/text/msdf';
+import { Block, InlineBlock, Keyboard, update } from '@antonmoler/three-ui';
+import { Text } from '@antonmoler/three-ui/text/msdf';
 import {
   View, Button, Checkbox, Radio, RadioGroup, Switch, Slider,
   ScrollView, Modal, Tabs, Dropdown, Input,
-} from '@three/ui/widgets';
-import { createStyles, applyStyle, pickBreakpoint } from '@three/ui/style';
+} from '@antonmoler/three-ui/widgets';
+import { createStyles, applyStyle, pickBreakpoint } from '@antonmoler/three-ui/style';
 ```
 
-Never import `Text` from `@three/ui` directly — it isn't exported from
+Never import `Text` from `@antonmoler/three-ui` directly — it isn't exported from
 there on purpose (tree-shaking: importing the root entry alone must never
 pull in MSDF font/glyph code). Always use the `text/msdf` subpath.
 
-## `@three/ui/style` — declarative layer, use it instead of raw px math
+## `@antonmoler/three-ui/style` — declarative layer, use it instead of raw px math
 
 `Block.set()` only takes raw real-px numbers — no `%`, no breakpoints, no
-screen-edge anchoring. `@three/ui/style` resolves RN-flavoured style objects
+screen-edge anchoring. `@antonmoler/three-ui/style` resolves RN-flavoured style objects
 (percent `Dimension`s, `bottom`/`top` edge anchoring, RN flex-word spelling)
 into those raw numbers. **Every function here takes its `basis` (`{w,h,s}`)
 explicitly — there is no global viewport, on purpose.** If a host app already
@@ -114,7 +114,7 @@ has its own resize-tracked viewport singleton, pass it in at the call site;
 don't reinvent percent/breakpoint math by hand once this subpath exists.
 
 ```ts
-import { createStyles, applyStyle, pickBreakpoint, type UIStyle } from '@three/ui/style';
+import { createStyles, applyStyle, pickBreakpoint, type UIStyle } from '@antonmoler/three-ui/style';
 
 const styles = createStyles({
   portrait: { width: '86%', bottom: 90, flexDirection: 'column' },
@@ -139,8 +139,8 @@ basis)` directly rather than duplicating the anchor math by hand.
 ## Minimal working scene
 
 ```ts
-import { Block, update } from '@three/ui';
-import { Text } from '@three/ui/text/msdf';
+import { Block, update } from '@antonmoler/three-ui';
+import { Text } from '@antonmoler/three-ui/text/msdf';
 import { Color } from 'three';
 
 const panel = new Block({
@@ -252,9 +252,9 @@ input.setValue('typed from your own Keyboard/DOM bridge');
 ## Decision checklist
 
 - Need a container to arrange children in a row/column? → `View` (or plain `Block`).
-- Need text? → `import { Text } from '@three/ui/text/msdf'`, never from the root.
+- Need text? → `import { Text } from '@antonmoler/three-ui/text/msdf'`, never from the root.
 - Need `%` sizing, breakpoints, or screen-edge (`bottom`/`top`) placement? →
-  `@three/ui/style`'s `applyStyle`/`pickBreakpoint`, not hand-rolled px math.
+  `@antonmoler/three-ui/style`'s `applyStyle`/`pickBreakpoint`, not hand-rolled px math.
 - Need something tappable? → pick the matching widget-kit component, wire
   YOUR OWN hit-test to its trigger method (rule 7). Do not expect it to
   listen for events on its own.

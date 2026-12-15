@@ -1,11 +1,11 @@
-# @three/ui
+# @antonmoler/three-ui
 
 UI for Three.js, drawn in WebGL: panels, MSDF text, images, buttons and particles, laid out with flexbox and grid and animated with GSAP. Made for playable ads and in-game HUDs, where the UI has to live inside the same canvas as the game.
 
 It's a TypeScript fork of [three-mesh-ui](https://github.com/felixmariotto/three-mesh-ui), in two layers:
 
-- **Declarative** (`@three/ui/declarative`): describe the UI as a tree of plain objects with CSS-like styles. The runtime handles layout, resizing, input, animation and disposal. Start here.
-- **Core** (`@three/ui`): the three-mesh-ui `Block` / `Text` API, set by hand and refreshed with `update()` every frame. Use it for UI placed in a 3D scene, or when you want full control.
+- **Declarative** (`@antonmoler/three-ui/declarative`): describe the UI as a tree of plain objects with CSS-like styles. The runtime handles layout, resizing, input, animation and disposal. Start here.
+- **Core** (`@antonmoler/three-ui`): the three-mesh-ui `Block` / `Text` API, set by hand and refreshed with `update()` every frame. Use it for UI placed in a 3D scene, or when you want full control.
 
 The full guide (in Russian, with live demos) lives in [`docs/`](docs). Run it with `bun run docs:dev`.
 
@@ -32,7 +32,7 @@ The full guide (in Russian, with live demos) lives in [`docs/`](docs). Run it wi
 ## Install
 
 ```sh
-bun add @three/ui three gsap
+bun add @antonmoler/three-ui three gsap
 ```
 
 | Peer dependency | Needed for |
@@ -46,15 +46,15 @@ Entry points:
 
 | Import | What it gives you |
 | --- | --- |
-| `@three/ui` | Core: `Block`, `InlineBlock`, `FontLibrary`, `update()`, enums |
-| `@three/ui/text/msdf` | Core MSDF `Text` |
-| `@three/ui/declarative` | `defineUI`, `UIRuntime`, `registerParticles`, `registerUIComponent`, state helpers |
-| `@three/ui/declarative/msdf` | `registerMSDFText`, `defineMSDFFonts`: the declarative `Text` component |
-| `@three/ui/widgets` | Core widget kit: `View`, `Button`, `Checkbox`, `Radio`, `Switch`, `Slider`, `ScrollView`, `Modal`, `Tabs`, `Dropdown`, `Input` |
-| `@three/ui/style` | Style helpers for the core layer: `createStyles`, `applyStyle`, `pickBreakpoint`, … |
-| `@three/ui/vite` | `msdfFontPlugin`, `uiAtlasPlugin` |
-| `@three/ui/vite/client` | Types for the plugins' virtual modules |
-| `@three/ui/testing` | Font stubs for `bun test` |
+| `@antonmoler/three-ui` | Core: `Block`, `InlineBlock`, `FontLibrary`, `update()`, enums |
+| `@antonmoler/three-ui/text/msdf` | Core MSDF `Text` |
+| `@antonmoler/three-ui/declarative` | `defineUI`, `UIRuntime`, `registerParticles`, `registerUIComponent`, state helpers |
+| `@antonmoler/three-ui/declarative/msdf` | `registerMSDFText`, `defineMSDFFonts`: the declarative `Text` component |
+| `@antonmoler/three-ui/widgets` | Core widget kit: `View`, `Button`, `Checkbox`, `Radio`, `Switch`, `Slider`, `ScrollView`, `Modal`, `Tabs`, `Dropdown`, `Input` |
+| `@antonmoler/three-ui/style` | Style helpers for the core layer: `createStyles`, `applyStyle`, `pickBreakpoint`, … |
+| `@antonmoler/three-ui/vite` | `msdfFontPlugin`, `uiAtlasPlugin` |
+| `@antonmoler/three-ui/vite/client` | Types for the plugins' virtual modules |
+| `@antonmoler/three-ui/testing` | Font stubs for `bun test` |
 
 Every entry point also exports its TypeScript source under the `source` export condition. A linked checkout can then be used without building `dist`:
 
@@ -67,8 +67,8 @@ resolve: { conditions: ['source', ...defaultClientConditions], dedupe: ['three',
 
 ```ts
 import { WebGLRenderer } from 'three';
-import { defineUI } from '@three/ui/declarative';
-import { registerMSDFText, defineMSDFFonts } from '@three/ui/declarative/msdf';
+import { defineUI } from '@antonmoler/three-ui/declarative';
+import { registerMSDFText, defineMSDFFonts } from '@antonmoler/three-ui/declarative/msdf';
 import hud from 'virtual:three-ui-font/hud'; // built by msdfFontPlugin, see below
 
 registerMSDFText(defineMSDFFonts({ hud }));
@@ -254,7 +254,7 @@ Positions set from code (`setPosition`, `moveTo`, `attachTo`) survive relayouts 
 ### Particles
 
 ```ts
-import { registerParticles } from '@three/ui/declarative';
+import { registerParticles } from '@antonmoler/three-ui/declarative';
 registerParticles();
 
 {
@@ -282,7 +282,7 @@ A number is a fixed value and a `[min, max]` pair is random per particle. All pa
 
 ```ts
 // vite.config.ts
-import { msdfFontPlugin, uiAtlasPlugin } from '@three/ui/vite';
+import { msdfFontPlugin, uiAtlasPlugin } from '@antonmoler/three-ui/vite';
 
 export default defineConfig({
     plugins: [
@@ -316,16 +316,16 @@ Both plugins need `sharp`. Results are cached in Vite's `cacheDir` and rebuilt o
 For the virtual modules' types, add this to a `.d.ts` in the app:
 
 ```ts
-/// <reference types="@three/ui/vite/client" />
+/// <reference types="@antonmoler/three-ui/vite/client" />
 ```
 
 ## Testing
 
-Under `bun test` there is no Vite to serve the virtual fonts. `@three/ui/testing` stubs them:
+Under `bun test` there is no Vite to serve the virtual fonts. `@antonmoler/three-ui/testing` stubs them:
 
 ```ts
 import { mock } from 'bun:test';
-import { stubVirtualFonts, stubMSDFFont } from '@three/ui/testing';
+import { stubVirtualFonts, stubMSDFFont } from '@antonmoler/three-ui/testing';
 
 stubVirtualFonts(mock.module, ['hud']);   // virtual:three-ui-font/hud → a stub font
 ```
@@ -342,8 +342,8 @@ await ui.root.mount(ui.scene, { viewport: { w: 1000, h: 1000, s: 1 } });
 The original three-mesh-ui model: blocks with options, nested with `add()`, refreshed once per frame.
 
 ```ts
-import { Block, update } from '@three/ui';
-import { Text } from '@three/ui/text/msdf';
+import { Block, update } from '@antonmoler/three-ui';
+import { Text } from '@antonmoler/three-ui/text/msdf';
 
 const panel = new Block({
     width: 1.2, height: 0.5, padding: 0.05,
@@ -369,8 +369,8 @@ renderer.setAnimationLoop(() => {
 - Core sizes are scene units, not pixels.
 - Set `autoLayout = false` on a block to position it yourself.
 - `llms.txt` has the core's rules in short form.
-- `@three/ui/widgets` adds ready core controls (Button, Checkbox, Slider, ScrollView, Tabs, Dropdown, Input, …).
-- `@three/ui/style` maps CSS-like styles and breakpoints onto core blocks.
+- `@antonmoler/three-ui/widgets` adds ready core controls (Button, Checkbox, Slider, ScrollView, Tabs, Dropdown, Input, …).
+- `@antonmoler/three-ui/style` maps CSS-like styles and breakpoints onto core blocks.
 
 ## Known limits
 

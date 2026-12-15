@@ -1,4 +1,4 @@
-import type { UIDeclarativeStyle, UINode } from '@three/ui/declarative';
+import type { UIDeclarativeStyle, UINode } from '@antonmoler/three-ui/declarative';
 import characterImage from '../../examples/assets/images/compress/Charracter.png';
 import ctaImage from '../../examples/assets/images/compress/download_now.webp';
 import logoImage from '../../examples/assets/images/compress/logo.webp';

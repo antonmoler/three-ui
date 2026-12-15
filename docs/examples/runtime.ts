@@ -1,6 +1,6 @@
 import { WebGLRenderer } from 'three';
-import { defineUI, type UINode, type UIRuntime } from '@three/ui/declarative';
-import { registerMSDFText } from '@three/ui/declarative/msdf';
+import { defineUI, type UINode, type UIRuntime } from '@antonmoler/three-ui/declarative';
+import { registerMSDFText } from '@antonmoler/three-ui/declarative/msdf';
 import { createDemoThreeScene } from './shared/threeScene.js';
 import { createManagedAnimationLoop } from './shared/managedAnimationLoop.js';
 

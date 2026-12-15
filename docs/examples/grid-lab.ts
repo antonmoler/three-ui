@@ -1,4 +1,4 @@
-import type { UINode } from '@three/ui/declarative';
+import type { UINode } from '@antonmoler/three-ui/declarative';
 import { mountDescriptorDemo } from './runtime.js';
 
 const palette = [ '#f69ddc', '#a987ff', '#62d6ff', '#ffcf70', '#8ee6ae', '#ff8e9e' ];

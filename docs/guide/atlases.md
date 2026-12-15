@@ -4,7 +4,7 @@ Vite-плагин находит статические импорты изоб�
 
 ```ts
 import { defineConfig } from 'vite';
-import { uiAtlasPlugin } from '@three/ui/vite';
+import { uiAtlasPlugin } from '@antonmoler/three-ui/vite';
 
 export default defineConfig({
     plugins: [

@@ -48,8 +48,8 @@ const docsSidebar = [
 ];
 
 export default defineConfig( {
-	title: '@three/ui',
-	description: '@three/ui — declarative, responsive mesh-based UI for Three.js',
+	title: '@antonmoler/three-ui',
+	description: '@antonmoler/three-ui — declarative, responsive mesh-based UI for Three.js',
 	base: process.env.DOCS_BASE || '/',
 	lastUpdated: true,
 	markdown: { lineNumbers: true },
@@ -57,7 +57,7 @@ export default defineConfig( {
 		[ 'meta', { name: 'theme-color', content: '#1b1b1f' } ],
 	],
 	themeConfig: {
-		logo: { src: '/kuromi.png', alt: '@three/ui — Kuromi' },
+		logo: { src: '/kuromi.png', alt: '@antonmoler/three-ui — Kuromi' },
 		nav: [
 			{ text: 'Demo', link: '/demos/' },
 			{ text: 'Руководство', link: '/guide/getting-started' },
@@ -79,12 +79,12 @@ export default defineConfig( {
 	vite: {
 		resolve: {
 			alias: [
-				{ find: '@three/ui/text/msdf', replacement: source( 'text/msdf/index.ts' ) },
-				{ find: '@three/ui/declarative/msdf', replacement: source( 'declarative/msdf/index.ts' ) },
-				{ find: '@three/ui/declarative', replacement: source( 'declarative/index.ts' ) },
-				{ find: '@three/ui/widgets', replacement: source( 'widgets/index.ts' ) },
-				{ find: '@three/ui/style', replacement: source( 'style/index.ts' ) },
-				{ find: '@three/ui', replacement: source( 'index.ts' ) },
+				{ find: '@antonmoler/three-ui/text/msdf', replacement: source( 'text/msdf/index.ts' ) },
+				{ find: '@antonmoler/three-ui/declarative/msdf', replacement: source( 'declarative/msdf/index.ts' ) },
+				{ find: '@antonmoler/three-ui/declarative', replacement: source( 'declarative/index.ts' ) },
+				{ find: '@antonmoler/three-ui/widgets', replacement: source( 'widgets/index.ts' ) },
+				{ find: '@antonmoler/three-ui/style', replacement: source( 'style/index.ts' ) },
+				{ find: '@antonmoler/three-ui', replacement: source( 'index.ts' ) },
 			],
 		},
 	},

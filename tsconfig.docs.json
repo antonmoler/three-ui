@@ -3,12 +3,12 @@
   "compilerOptions": {
     "types": ["vite/client"],
     "paths": {
-      "@three/ui/declarative/msdf": ["./src/declarative/msdf/index.ts"],
-      "@three/ui/declarative": ["./src/declarative/index.ts"],
-      "@three/ui/text/msdf": ["./src/text/msdf/index.ts"],
-      "@three/ui/widgets": ["./src/widgets/index.ts"],
-      "@three/ui/style": ["./src/style/index.ts"],
-      "@three/ui": ["./src/index.ts"]
+      "@antonmoler/three-ui/declarative/msdf": ["./src/declarative/msdf/index.ts"],
+      "@antonmoler/three-ui/declarative": ["./src/declarative/index.ts"],
+      "@antonmoler/three-ui/text/msdf": ["./src/text/msdf/index.ts"],
+      "@antonmoler/three-ui/widgets": ["./src/widgets/index.ts"],
+      "@antonmoler/three-ui/style": ["./src/style/index.ts"],
+      "@antonmoler/three-ui": ["./src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "docs/examples/**/*.ts"]

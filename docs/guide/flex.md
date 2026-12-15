@@ -89,4 +89,4 @@ Flex используется по умолчанию для всех `Panel`. �
 
 `flexGrow` раздаёт место как в одной строке, без учёта переноса — вместе с `wrap` их лучше не смешивать.
 
-`@three/ui` не имитирует весь CSS Flexbox: `flexShrink`, `flexBasis`, `alignContent` и `wrap-reverse` здесь нет.
+`@antonmoler/three-ui` не имитирует весь CSS Flexbox: `flexShrink`, `flexBasis`, `alignContent` и `wrap-reverse` здесь нет.

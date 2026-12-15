@@ -13,7 +13,7 @@
 Компонент опциональный: зарегистрируйте его один раз до `defineUI`.
 
 ```ts
-import { registerParticles } from '@three/ui/declarative';
+import { registerParticles } from '@antonmoler/three-ui/declarative';
 
 registerParticles();
 ```

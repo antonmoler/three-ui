@@ -1,16 +1,16 @@
 # Установка
 
-`@three/ui` распространяется как ESM-библиотека. Three.js является обязательной peer dependency, а GSAP нужен декларативному animation driver.
+`@antonmoler/three-ui` распространяется как ESM-библиотека. Three.js является обязательной peer dependency, а GSAP нужен декларативному animation driver.
 
 ```sh
-npm install @three/ui three gsap
+npm install @antonmoler/three-ui three gsap
 ```
 
 ## Первый интерфейс
 
 ```ts
 import { WebGLRenderer } from 'three';
-import { defineUI } from '@three/ui/declarative';
+import { defineUI } from '@antonmoler/three-ui/declarative';
 
 const renderer = new WebGLRenderer({ antialias: true });
 document.body.append(renderer.domElement);
